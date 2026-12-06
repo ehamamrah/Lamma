@@ -273,9 +273,11 @@ func (q *Queries) MarkRoomClosed(ctx context.Context, id uuid.UUID) error {
 
 const markRoomCreated = `-- name: MarkRoomCreated :exec
 UPDATE meetings SET room_created_at = now(), sweep_after = now() + interval '5 minutes'
-WHERE id = $1
+WHERE id = $1 AND room_created_at IS NULL
 `
 
+// Writes only on the transition: an UPDATE whose WHERE does not match never
+// waits for the row lock, so token requests do not queue behind joins.
 func (q *Queries) MarkRoomCreated(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, markRoomCreated, id)
 	return err

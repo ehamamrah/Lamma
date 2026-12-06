@@ -121,6 +121,43 @@ func TestConcurrentClaimsRespectOriginCap(t *testing.T) {
 	}
 }
 
+// TestSeatClaimsDoNotBlockOtherNetworks: while one network holds its origin
+// lock and a host write holds the meeting row, another network's token claim
+// still completes: token requests take no meeting-row lock (BA9-1).
+func TestSeatClaimsDoNotBlockOtherNetworks(t *testing.T) {
+	e := newEnv(t)
+	m := e.createMeeting(t, false)
+	other := e.join(t, m, 2)
+	// Steady state: the room exists. Only the first-ever token writes the row.
+	if err := e.svc.MarkRoomCreated(context.Background(), m.ID); err != nil {
+		t.Fatal(err)
+	}
+	hold := make(chan struct{})
+	held := make(chan struct{})
+	go func() {
+		_ = e.tx.InTx(context.Background(), func(ctx context.Context) error {
+			if err := e.store.LockOrigin(ctx, m.ID, []byte{1}); err != nil {
+				return err
+			}
+			// What a host's settings UPDATE holds on the meeting row.
+			_, err := e.tx.Conn(ctx).Exec(ctx, "SELECT 1 FROM meetings WHERE id = $1 FOR NO KEY UPDATE", m.ID)
+			if err != nil {
+				return err
+			}
+			close(held)
+			<-hold
+			return nil
+		})
+	}()
+	<-held
+	defer close(hold)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := e.seats.IssueToken(ctx, other); err != nil {
+		t.Fatalf("claim from another network blocked or failed: %v", err)
+	}
+}
+
 // claimConcurrently joins n guests (origin chosen per index) and requests
 // their tokens in parallel, returning how many were granted.
 func (e env) claimConcurrently(t *testing.T, m meeting.Meeting, n int, origin func(int) byte) int32 {

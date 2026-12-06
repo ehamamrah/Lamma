@@ -26,7 +26,7 @@ func NewPGStore(tx *postgres.TxManager) *PGStore { return &PGStore{tx: tx} }
 
 func (s *PGStore) q(ctx context.Context) *store.Queries { return store.New(s.tx.Conn(ctx)) }
 
-// LockMeeting locks the meeting row FOR UPDATE; call inside a transaction.
+// LockMeeting share-locks the meeting row; call inside a transaction.
 func (s *PGStore) LockMeeting(ctx context.Context, meetingID uuid.UUID) (MeetingLock, error) {
 	row, err := s.q(ctx).LockMeeting(ctx, meetingID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -137,6 +137,12 @@ func (s *PGStore) DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID
 		return s.audit(ctx, meetingID, &actor, "deny_all", nil)
 	})
 	return ids, err
+}
+
+// LockOrigin serialises seat claims for one meeting and network until the
+// transaction ends.
+func (s *PGStore) LockOrigin(ctx context.Context, meetingID uuid.UUID, origin []byte) error {
+	return s.q(ctx).LockOrigin(ctx, store.LockOriginParams{MeetingID: meetingID, Origin: origin})
 }
 
 // CountUnconnected counts leased-but-unconnected guests from origin,

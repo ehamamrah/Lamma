@@ -1,9 +1,16 @@
 -- name: LockMeeting :one
--- Serialises joins / seat claims per meeting (PLAN.md §6 Transactions).
+-- FOR SHARE: joins run side by side, while a host's settings UPDATE waits
+-- for in-flight joins and they wait for it (PLAN.md §6 Transactions).
 SELECT id, locked, waiting_room
 FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
-FOR UPDATE;
+FOR SHARE;
+
+-- name: LockOrigin :exec
+-- Serialises seat claims of one network in one meeting only, so the
+-- per-origin cap holds without callers on other networks waiting.
+SELECT pg_advisory_xact_lock(hashtextextended(
+  sqlc.arg(meeting_id)::uuid::text || encode(sqlc.arg(origin)::bytea, 'hex'), 0));
 
 -- name: InsertParticipant :one
 INSERT INTO participants (id, meeting_id, display_name, role, status, origin_hash, session_hash)

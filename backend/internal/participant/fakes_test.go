@@ -77,6 +77,7 @@ func (m *memStore) ListWaiting(context.Context, uuid.UUID) ([]Participant, error
 func (m *memStore) DenyAllWaiting(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
 	return nil, nil
 }
+func (m *memStore) LockOrigin(context.Context, uuid.UUID, []byte) error { return nil }
 func (m *memStore) CountUnconnected(context.Context, uuid.UUID, uuid.UUID, []byte) (int64, error) {
 	return m.pending, nil
 }
@@ -115,9 +116,6 @@ func (f *fakeMeetings) Lookup(_ context.Context, code string) (meeting.Meeting, 
 	if code != f.m.Code {
 		return meeting.Meeting{}, apperr.ErrNotFound
 	}
-	return f.m, nil
-}
-func (f *fakeMeetings) GetOpenByID(context.Context, uuid.UUID) (meeting.Meeting, error) {
 	return f.m, nil
 }
 func (f *fakeMeetings) MarkRoomCreated(context.Context, uuid.UUID) error {

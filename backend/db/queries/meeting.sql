@@ -30,8 +30,10 @@ INSERT INTO moderation_events (meeting_id, actor_id, action, target_id)
 VALUES ($1, $2, $3, $4);
 
 -- name: MarkRoomCreated :exec
+-- Writes only on the transition: an UPDATE whose WHERE does not match never
+-- waits for the row lock, so token requests do not queue behind joins.
 UPDATE meetings SET room_created_at = now(), sweep_after = now() + interval '5 minutes'
-WHERE id = $1;
+WHERE id = $1 AND room_created_at IS NULL;
 
 -- name: ClearRoomCreated :exec
 UPDATE meetings SET room_created_at = NULL WHERE id = $1;

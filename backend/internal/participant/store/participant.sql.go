@@ -389,7 +389,7 @@ const lockMeeting = `-- name: LockMeeting :one
 SELECT id, locked, waiting_room
 FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
-FOR UPDATE
+FOR SHARE
 `
 
 type LockMeetingRow struct {
@@ -398,12 +398,30 @@ type LockMeetingRow struct {
 	WaitingRoom bool
 }
 
-// Serialises joins / seat claims per meeting (PLAN.md §6 Transactions).
+// FOR SHARE: joins run side by side, while a host's settings UPDATE waits
+// for in-flight joins and they wait for it (PLAN.md §6 Transactions).
 func (q *Queries) LockMeeting(ctx context.Context, id uuid.UUID) (LockMeetingRow, error) {
 	row := q.db.QueryRow(ctx, lockMeeting, id)
 	var i LockMeetingRow
 	err := row.Scan(&i.ID, &i.Locked, &i.WaitingRoom)
 	return i, err
+}
+
+const lockOrigin = `-- name: LockOrigin :exec
+SELECT pg_advisory_xact_lock(hashtextextended(
+  $1::uuid::text || encode($2::bytea, 'hex'), 0))
+`
+
+type LockOriginParams struct {
+	MeetingID uuid.UUID
+	Origin    []byte
+}
+
+// Serialises seat claims of one network in one meeting only, so the
+// per-origin cap holds without callers on other networks waiting.
+func (q *Queries) LockOrigin(ctx context.Context, arg LockOriginParams) error {
+	_, err := q.db.Exec(ctx, lockOrigin, arg.MeetingID, arg.Origin)
+	return err
 }
 
 const markJoined = `-- name: MarkJoined :one

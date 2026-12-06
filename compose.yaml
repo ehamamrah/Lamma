@@ -34,6 +34,8 @@ x-api-env: &api-env
   MEETING_DEFAULT_TTL: ${MEETING_DEFAULT_TTL:-24h}
   MEETING_MAX_TTL: ${MEETING_MAX_TTL:-168h}
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  # CI raises this: every e2e test joins from the same container address.
+  RATE_LIMIT_JOIN_IP: ${RATE_LIMIT_JOIN_IP:-10/m}
 
 services:
   postgres:

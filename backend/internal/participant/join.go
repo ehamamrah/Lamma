@@ -113,8 +113,7 @@ func (s *Service) checkPassword(ctx context.Context, m meeting.Meeting, in JoinI
 // it is flagged in Postgres until the host changes the password; until then
 // even correct passwords wait for the host (SP9-1, SP10-1). Best effort.
 func (s *Service) recordFailure(ctx context.Context, meetingID uuid.UUID) {
-	s.d.PasswordFailures.Record(ctx, meetingID.String())
-	if !s.d.PasswordFailures.Exceeded(ctx, meetingID.String()) {
+	if !s.d.PasswordFailures(ctx, meetingID.String()) {
 		return
 	}
 	if err := s.d.Meetings.MarkPasswordAttacked(ctx, meetingID); err != nil {

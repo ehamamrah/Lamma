@@ -17,6 +17,7 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/participant"
 	"github.com/ehamamrah/lamma/backend/internal/platform/password"
 	"github.com/ehamamrah/lamma/backend/internal/platform/postgres"
+	"github.com/ehamamrah/lamma/backend/internal/platform/ratelimit"
 	"github.com/ehamamrah/lamma/backend/internal/realtime"
 )
 
@@ -76,7 +77,7 @@ func (c *container) buildServices() {
 		Store: c.partStore, Meetings: lookup, Notifier: notifier{hub: c.hub, lk: c.lk},
 		Passwords: hasher, Tx: c.tx, PasswordLimit: participant.RateCheck(c.limiter.For(pol.password)),
 		PasswordNetLimit: participant.RateCheck(c.limiter.For(pol.passwordNet)),
-		PasswordFailures: participant.FailureBudget{Record: failures.Record, Exceeded: failures.Exceeded},
+		PasswordFailures: func(ctx context.Context, key string) bool { return failures(ctx, key) == ratelimit.Spent },
 	})
 	c.meetings = meeting.NewService(c.meetStore, c.parts, c.tx, hasher, meeting.Config{
 		DefaultTTL: c.cfg.Meeting.DefaultTTL, MaxTTL: c.cfg.Meeting.MaxTTL,

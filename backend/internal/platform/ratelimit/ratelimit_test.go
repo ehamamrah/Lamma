@@ -104,8 +104,9 @@ func TestFallbackIsPerClient(t *testing.T) {
 	}
 }
 
-// SP9-7: a full fallback map must not reset everyone's bucket; an attacker
-// cycling addresses lands in one shared overflow bucket instead.
+// SP9-7: a full fallback map must not reset everyone's bucket. New keys are
+// not tracked (fail-open) rather than sharing one bucket that throttles
+// every new client.
 func TestFullFallbackKeepsExistingBuckets(t *testing.T) {
 	l, mr := newTestLimiter(t)
 	mr.Close()
@@ -118,8 +119,13 @@ func TestFullFallbackKeepsExistingBuckets(t *testing.T) {
 	if err := l.Allow(ctx, p, "abuser"); !apperr.IsKind(err, apperr.KindRateLimited) {
 		t.Fatalf("abuser's bucket was reset by key cycling: %v", err)
 	}
-	if n := len(l.fallback); n > maxFallbackKeys+1 {
+	if n := len(l.fallback); n > maxFallbackKeys {
 		t.Fatalf("fallback grew to %d keys", n)
+	}
+	for i := range 3 {
+		if err := l.Allow(ctx, p, "newcomer"); err != nil {
+			t.Fatalf("new client throttled by a shared bucket on call %d: %v", i, err)
+		}
 	}
 }
 
@@ -146,22 +152,24 @@ func TestBudgetCountsWithoutBlocking(t *testing.T) {
 	p := Policy{Name: "fail", Rate: config.Rate{Count: 3, Period: time.Hour}, FailClosed: true}
 	b := l.BudgetFor(p)
 	ctx := context.Background()
-	for i := range 3 {
-		if b.Exceeded(ctx, "m") {
-			t.Fatalf("exceeded after %d events, budget is 3", i)
+	for i := range 2 {
+		if got := b(ctx, "m"); got != Within {
+			t.Fatalf("event %d: outcome %v, want Within", i+1, got)
 		}
-		b.Record(ctx, "m")
 	}
-	if !b.Exceeded(ctx, "m") {
-		t.Fatal("budget of 3 not reported spent after 3 events")
+	if got := b(ctx, "m"); got != Spent {
+		t.Fatalf("third of 3 events: outcome %v, want Spent", got)
 	}
-	if b.Exceeded(ctx, "other") {
-		t.Fatal("budgets are per key")
+	if got := b(ctx, "other"); got != Within {
+		t.Fatalf("budgets are per key, got %v", got)
 	}
 	mr.Close()
 	l.skipUntil.Store(0)
-	if !b.Exceeded(ctx, "other") {
-		t.Fatal("a fail-closed budget must read as spent when Redis is down")
+	if got := b(ctx, "other"); got != Unknown {
+		t.Fatalf("Redis down must read as Unknown, never Spent; got %v", got)
+	}
+	if l.skipUntil.Load() != 0 {
+		t.Fatal("recording a budget must not open the skip window")
 	}
 }
 

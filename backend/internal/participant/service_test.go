@@ -35,10 +35,7 @@ func newHarness(m meeting.Meeting, lock MeetingLock) *harness {
 		Store: h.store, Meetings: h.meetings, Notifier: h.notifier, Passwords: h.passwords, Tx: inlineTx{},
 		PasswordLimit:    func(context.Context, string) error { h.limitHits++; return h.limitErr },
 		PasswordNetLimit: func(context.Context, string) error { h.netHits++; return nil },
-		PasswordFailures: FailureBudget{
-			Record:   func(context.Context, string) { h.failures++ },
-			Exceeded: func(context.Context, string) bool { return h.underAttack },
-		},
+		PasswordFailures: func(context.Context, string) bool { h.failures++; return h.underAttack },
 	})
 	h.seats = h.newSeats(fakeRooms{})
 	return h

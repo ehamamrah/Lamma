@@ -133,8 +133,9 @@ func (l *Limiter) degraded(ctx context.Context, p Policy, id string, err error) 
 	if p.FailClosed {
 		return errUnavailable
 	}
-	if l.fallbackFor(p, id).Allow() {
-		return nil
+	lim := l.fallbackFor(p, id)
+	if lim == nil || lim.Allow() {
+		return nil // map full: fail open, as the policy asks
 	}
 	return l.reject(p, p.Rate.Period/time.Duration(p.Rate.Count))
 }
@@ -155,12 +156,11 @@ func (l *Limiter) fallbackFor(p Policy, id string) *rate.Limiter {
 		return lim
 	}
 	if len(l.fallback) >= maxFallbackKeys {
-		// Full: new keys share one bucket per policy. Clearing the map would
-		// reset every client, so cycling addresses could wipe all limits.
-		id = "overflow|" + p.Name
-		if lim, ok := l.fallback[id]; ok {
-			return lim
-		}
+		// Full: existing buckets are kept (clearing would let address cycling
+		// reset everyone), and new keys are not tracked. A shared overflow
+		// bucket would throttle every new client and protect nothing; only
+		// fail-open policies get here, and Nginx still limits per address.
+		return nil
 	}
 	lim := rate.NewLimiter(rate.Every(p.Rate.Period/time.Duration(p.Rate.Count)), p.Rate.Count)
 	l.fallback[id] = lim
@@ -176,35 +176,41 @@ func (l *Limiter) For(p Policy) Check {
 	return func(ctx context.Context, key string) error { return l.Allow(ctx, p, key) }
 }
 
-// Exceeded reports, without consuming anything, whether key has used up p.
-// When Redis cannot answer it reports p.FailClosed: a fail-closed budget
-// is treated as spent.
-func (l *Limiter) Exceeded(ctx context.Context, p Policy, key string) bool {
+// Outcome is what Redis said about a budget after recording one event.
+type Outcome int
+
+const (
+	// Unknown: Redis could not answer. Callers must not escalate on it.
+	Unknown Outcome = iota
+	// Within: the budget still has room.
+	Within
+	// Spent: the budget is used up; the next event would not fit.
+	Spent
+)
+
+// Record counts one event against p for key in a single round trip. It
+// never blocks the event, never uses the in-memory fallback and never opens
+// the skip window, so a Redis blip reads as Unknown rather than Spent.
+func (l *Limiter) Record(ctx context.Context, p Policy, key string) Outcome {
 	if time.Now().UnixNano() < l.skipUntil.Load() {
-		return p.FailClosed
+		return Unknown
 	}
-	ctx, cancel := context.WithTimeout(ctx, redisBudget)
-	defer cancel()
-	res, err := l.gcra.AllowN(ctx, redisKey(p, l.hashKey(p.Name, key)), gcraLimit(p), 0)
+	res, err := l.allowRedis(ctx, p, l.hashKey(p.Name, key))
 	if err != nil {
-		return p.FailClosed
+		return Unknown
 	}
-	return res.Remaining < 1 // spent: the next event would not fit
+	if res.Allowed == 0 || res.Remaining < 1 {
+		return Spent
+	}
+	return Within
 }
 
-// Budget counts events (such as failures) against a policy and reports
-// when it is spent; it never blocks the event itself.
-type Budget struct {
-	Record   func(ctx context.Context, key string)
-	Exceeded func(ctx context.Context, key string) bool
-}
+// Budget counts an event (such as a failure) and reports the outcome.
+type Budget func(ctx context.Context, key string) Outcome
 
 // BudgetFor binds p as a Budget, for injection into services.
 func (l *Limiter) BudgetFor(p Policy) Budget {
-	return Budget{
-		Record:   func(ctx context.Context, key string) { _ = l.Allow(ctx, p, key) },
-		Exceeded: func(ctx context.Context, key string) bool { return l.Exceeded(ctx, p, key) },
-	}
+	return func(ctx context.Context, key string) Outcome { return l.Record(ctx, p, key) }
 }
 
 // KeyFunc derives the limit key from a request; "" skips limiting.

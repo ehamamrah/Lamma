@@ -74,11 +74,9 @@ type Transactor interface {
 // RateCheck consumes one unit of a rate-limit policy for key.
 type RateCheck func(ctx context.Context, key string) error
 
-// FailureBudget counts events against a budget without blocking them.
-type FailureBudget struct {
-	Record   func(ctx context.Context, key string)
-	Exceeded func(ctx context.Context, key string) bool
-}
+// FailureBudget counts one event for key and reports true only when the
+// budget is definitely spent (an unreachable store reports false).
+type FailureBudget func(ctx context.Context, key string) (spent bool)
 
 // Deps groups the membership service dependencies.
 type Deps struct {

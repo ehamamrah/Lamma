@@ -97,6 +97,14 @@ func (l *lateLookup) Lookup(ctx context.Context, code string) (meeting.Meeting, 
 	return l.svc.Lookup(ctx, code)
 }
 
+func (l *lateLookup) LockForEntry(ctx context.Context, id uuid.UUID) (meeting.EntryState, error) {
+	return l.svc.LockForEntry(ctx, id)
+}
+
+func (l *lateLookup) MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error {
+	return l.svc.MarkPasswordAttacked(ctx, id)
+}
+
 func (c *container) workers() []Worker {
 	mw := maintenance.NewWorker(c.meetStore, c.partStore, c.lk, maintenance.Gauges{
 		MeetingsActive: c.infra.metrics.MeetingsActive, ParticipantsInRoom: c.infra.metrics.ParticipantsInRoom,

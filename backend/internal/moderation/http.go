@@ -147,8 +147,6 @@ type settingsRequest struct {
 	Password    json.RawMessage `json:"password"`
 }
 
-var errBadPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 10–64 characters.")
-
 // password decodes the password change: nil = unchanged, "" = remove.
 func (req settingsRequest) password() (*string, error) {
 	if len(req.Password) == 0 {
@@ -159,8 +157,10 @@ func (req settingsRequest) password() (*string, error) {
 		return &none, nil
 	}
 	var pw string
-	if err := json.Unmarshal(req.Password, &pw); err != nil || pw == "" {
-		return nil, errBadPassword // "" must not silently remove the password
+	// "" must not silently remove the password; length is checked here so a
+	// typo does not spend the password-change budget.
+	if err := json.Unmarshal(req.Password, &pw); err != nil || !meeting.ValidPassword(pw) {
+		return nil, meeting.ErrInvalidPassword
 	}
 	return &pw, nil
 }
@@ -179,6 +179,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]bool{
 		"locked": m.Locked, "waitingRoom": m.WaitingRoom, "requiresPassword": m.RequiresPassword(),
+		"passwordUnderAttack": m.UnderAttack,
 	})
 }
 

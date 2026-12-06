@@ -28,6 +28,17 @@ type Meeting struct {
 	// PasswordChangedAt is when a host last set, changed or removed the
 	// password after creation; zero if never.
 	PasswordChangedAt time.Time
+	// UnderAttack: the wrong-password budget was spent since the last
+	// password change, so even correct passwords wait for the host.
+	UnderAttack bool
+}
+
+// EntryState is what a join re-reads under the meeting row lock.
+type EntryState struct {
+	Locked       bool
+	WaitingRoom  bool
+	PasswordHash string // "" when the meeting has no password
+	UnderAttack  bool
 }
 
 // RequiresPassword reports whether joining needs a password.
@@ -77,7 +88,7 @@ var (
 	ErrCodeTaken = errors.New("meeting code collision")
 
 	errInvalidTitle    = apperr.New(apperr.KindInvalid, "invalid_title", "Title must be at most 120 characters.")
-	errInvalidPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 10–64 characters.")
+	ErrInvalidPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 10–64 characters.")
 	errInvalidExpiry   = apperr.New(apperr.KindInvalid, "invalid_expiry", "Meeting duration is out of range.")
 	errInvalidName     = apperr.New(apperr.KindInvalid, "invalid_display_name", "Name must be 1–40 characters.")
 )

@@ -317,3 +317,44 @@ func TestPasswordChangesAreAuditedAndReprompt(t *testing.T) {
 		t.Fatalf("audit actions = %v", actions)
 	}
 }
+
+// SP10-1/SP10-2 on real SQL: the attack flag holds until the next password
+// change, and a new password sends disconnected guests back to "left".
+func TestAttackFlagAndReverify(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.createMeeting(t, false)
+	away := e.join(t, m, 6) // admitted, never connected (closed tab)
+	if err := e.svc.MarkPasswordAttacked(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	state := func() meeting.EntryState {
+		var st meeting.EntryState
+		err := e.tx.InTx(ctx, func(ctx context.Context) error {
+			var err error
+			st, err = e.svc.LockForEntry(ctx, m.ID)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if !state().UnderAttack {
+		t.Fatal("flag not visible under the entry lock")
+	}
+	pw := "rotated-password"
+	if _, err := e.svc.UpdateSettings(ctx, m.ID, away.ParticipantID, meeting.Settings{Password: &pw}); err != nil {
+		t.Fatal(err)
+	}
+	if st := state(); st.UnderAttack || st.PasswordHash != "plain:"+pw {
+		t.Fatalf("after change: %+v", st)
+	}
+	if err := e.parts.RequireReverify(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.parts.Join(ctx, participant.JoinInput{Code: m.Code, Session: &away, Origin: []byte{6}})
+	if ae, _ := apperr.As(err); ae == nil || ae.Code != "password_required" {
+		t.Fatalf("disconnected guest kept access after the change: %v", err)
+	}
+}

@@ -29,7 +29,7 @@ type harness struct {
 }
 
 func newHarness(m meeting.Meeting, lock MeetingLock) *harness {
-	h := &harness{store: newMemStore(lock), meetings: &fakeMeetings{m: m},
+	h := &harness{store: newMemStore(), meetings: &fakeMeetings{m: m, entry: lock},
 		notifier: &fakeNotifier{}, passwords: &fakePasswords{}}
 	h.svc = NewService(Deps{
 		Store: h.store, Meetings: h.meetings, Notifier: h.notifier, Passwords: h.passwords, Tx: inlineTx{},
@@ -151,16 +151,58 @@ func TestPasswordCheck(t *testing.T) {
 	}
 }
 
-// SP9-1: once a meeting's wrong-password budget is spent, even the right
-// password goes to the waiting room, so a guessed password admits no one.
+// SP9-1/SP10-1: while a meeting is flagged under attack (in Postgres, until
+// the host changes the password), even the right password goes to the
+// waiting room, so a guessed password admits no one.
 func TestPasswordUnderAttackForcesWaitingRoom(t *testing.T) {
 	m := testMeeting()
 	m.PasswordHash = "hash:right-pass"
-	h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash})
-	h.underAttack = true
+	h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash, UnderAttack: true})
 	res, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "right-pass"})
 	if err != nil || res.Participant.Status != access.StatusWaiting || h.notifier.waiting != 1 {
 		t.Fatalf("got %v / %v, host notified %d", err, res.Participant.Status, h.notifier.waiting)
+	}
+}
+
+// The flag is raised only when a wrong password finds the budget spent.
+func TestSpentBudgetFlagsTheMeeting(t *testing.T) {
+	m := testMeeting()
+	m.PasswordHash = "hash:right-pass"
+	for _, spent := range []bool{false, true} {
+		h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash})
+		h.underAttack = spent
+		_, _ = h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "wrong-pass"})
+		_, _ = h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "right-pass"})
+		if want := map[bool]int{false: 0, true: 1}[spent]; h.meetings.attacked != want {
+			t.Fatalf("budget spent=%v: flagged %d times, want %d", spent, h.meetings.attacked, want)
+		}
+	}
+}
+
+// SP10-3: verified waiters get a larger per-origin queue than anonymous ones.
+func TestVerifiedWaitersHaveLargerOriginCap(t *testing.T) {
+	m := testMeeting()
+	m.PasswordHash = "hash:right-pass"
+	h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash, UnderAttack: true})
+	for i := range maxWaitingPerOrigin + 1 {
+		_, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "right-pass"})
+		if err != nil {
+			t.Fatalf("verified waiter %d refused: %v", i+1, err)
+		}
+	}
+}
+
+func TestRequireReverifyNotifiesWaiters(t *testing.T) {
+	m := testMeeting()
+	h := newHarness(m, MeetingLock{})
+	ctx := context.Background()
+	waiting, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: access.StatusWaiting})
+	away, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: access.StatusAdmitted})
+	if err := h.svc.RequireReverify(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if h.store.byID[away.ID].Status != access.StatusLeft || h.notifier.decided[waiting.ID] != access.StatusLeft {
+		t.Fatalf("statuses: away=%v, waiting decision=%v", h.store.byID[away.ID].Status, h.notifier.decided[waiting.ID])
 	}
 }
 

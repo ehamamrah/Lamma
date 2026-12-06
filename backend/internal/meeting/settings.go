@@ -53,7 +53,7 @@ func (s *Service) newPasswordHash(ctx context.Context, pw string) (string, error
 		return "", nil
 	}
 	if !ValidPassword(pw) {
-		return "", errInvalidPassword
+		return "", ErrInvalidPassword
 	}
 	return s.hasher.Hash(ctx, pw)
 }
@@ -64,6 +64,17 @@ func (s *Service) End(ctx context.Context, meetingID, actor uuid.UUID) (bool, er
 }
 
 func errNotFound() error { return apperr.ErrNotFound }
+
+// LockForEntry share-locks an open meeting for the caller's transaction (it
+// joins the transaction carried by ctx) and returns what a join must re-check.
+func (s *Service) LockForEntry(ctx context.Context, id uuid.UUID) (EntryState, error) {
+	return s.store.LockForEntry(ctx, id)
+}
+
+// MarkPasswordAttacked flags the meeting until the host changes the password.
+func (s *Service) MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error {
+	return s.store.MarkPasswordAttacked(ctx, id)
+}
 
 // GetOpenByID returns an active, unexpired meeting.
 func (s *Service) GetOpenByID(ctx context.Context, id uuid.UUID) (Meeting, error) {

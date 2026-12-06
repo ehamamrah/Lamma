@@ -57,6 +57,9 @@ func (s *PGStore) GetOpenByID(ctx context.Context, id uuid.UUID) (Meeting, error
 func (s *PGStore) UpdateSettings(ctx context.Context, id, actor uuid.UUID, in storedSettings) (Meeting, error) {
 	var m Meeting
 	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.q(ctx).SetHostLockTimeout(ctx); err != nil {
+			return err
+		}
 		row, err := s.q(ctx).UpdateMeetingSettings(ctx, store.UpdateMeetingSettingsParams{
 			ID: id, Locked: optBool(in.Locked), WaitingRoom: optBool(in.WaitingRoom),
 			ChangePassword: in.ChangePassword, PasswordHash: in.PasswordHash,
@@ -105,6 +108,9 @@ func pick(b bool, yes, no string) string {
 func (s *PGStore) End(ctx context.Context, id uuid.UUID, actor *uuid.UUID) (bool, error) {
 	ended := false
 	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.q(ctx).SetHostLockTimeout(ctx); err != nil {
+			return err
+		}
 		_, err := s.q(ctx).EndMeeting(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -122,6 +128,24 @@ func (s *PGStore) audit(ctx context.Context, meetingID uuid.UUID, actor *uuid.UU
 	return s.q(ctx).InsertModerationEvent(ctx, store.InsertModerationEventParams{
 		MeetingID: meetingID, ActorID: actor, Action: action,
 	})
+}
+
+// LockForEntry share-locks the meeting row; call inside a transaction.
+func (s *PGStore) LockForEntry(ctx context.Context, id uuid.UUID) (EntryState, error) {
+	row, err := s.q(ctx).LockForEntry(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EntryState{}, apperr.ErrNotFound
+	}
+	if err != nil {
+		return EntryState{}, fmt.Errorf("lock meeting: %w", err)
+	}
+	return EntryState{Locked: row.Locked, WaitingRoom: row.WaitingRoom,
+		PasswordHash: row.PasswordHash, UnderAttack: row.UnderAttack}, nil
+}
+
+// MarkPasswordAttacked records that the wrong-password budget was spent.
+func (s *PGStore) MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error {
+	return s.q(ctx).MarkPasswordAttacked(ctx, id)
 }
 
 // MarkRoomCreated records that the LiveKit room exists.
@@ -186,6 +210,8 @@ func toMeeting(row store.Meeting, err error) (Meeting, error) {
 		WaitingRoom: row.WaitingRoom, Locked: row.Locked,
 		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, RoomCreated: row.RoomCreatedAt != nil,
 		PasswordChangedAt: derefTime(row.PasswordChangedAt),
+		UnderAttack: row.PasswordAttackedAt != nil &&
+			row.PasswordAttackedAt.After(derefTime(row.PasswordChangedAt)),
 	}, nil
 }
 

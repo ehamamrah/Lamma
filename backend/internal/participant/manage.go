@@ -65,6 +65,20 @@ func (s *Service) DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID
 	return len(ids), nil
 }
 
+// RequireReverify runs after a host sets a new password: guests who are not
+// connected (admitted with a closed tab, or waiting) must give the new one to
+// come back; waiting screens are told they are out.
+func (s *Service) RequireReverify(ctx context.Context, meetingID uuid.UUID) error {
+	ids, err := s.d.Store.RequireReverify(ctx, meetingID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		s.d.Notifier.Decided(context.WithoutCancel(ctx), id, access.StatusLeft)
+	}
+	return nil
+}
+
 // Remove revokes a guest's session in a single guarded statement (hosts can
 // never match). The caller (moderation) then removes the participant from
 // LiveKit; the webhook guard and reconciler cover failures.

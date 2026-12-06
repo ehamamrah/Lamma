@@ -13,22 +13,34 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
 
+// MeetingLock is the meeting state a join re-reads under the row lock.
+type MeetingLock = meeting.EntryState
+
 // memStore is an in-memory Store for service tests.
 type memStore struct {
 	mu      sync.Mutex
-	lock    MeetingLock
 	byID    map[uuid.UUID]*Participant
 	leases  map[uuid.UUID]int
 	pending int64
 	audits  []string
 }
 
-func newMemStore(lock MeetingLock) *memStore {
-	return &memStore{lock: lock, byID: map[uuid.UUID]*Participant{}, leases: map[uuid.UUID]int{}}
+func newMemStore() *memStore {
+	return &memStore{byID: map[uuid.UUID]*Participant{}, leases: map[uuid.UUID]int{}}
 }
 
-func (m *memStore) LockMeeting(context.Context, uuid.UUID) (MeetingLock, error) {
-	return m.lock, nil
+func (m *memStore) RequireReverify(_ context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []uuid.UUID
+	for _, p := range m.byID {
+		out := p.Status == access.StatusAdmitted || p.Status == access.StatusWaiting
+		if p.MeetingID == meetingID && p.Role == access.RoleGuest && out && !p.InRoom {
+			p.Status = access.StatusLeft
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (m *memStore) Insert(_ context.Context, n NewParticipant) (Participant, error) {
@@ -109,7 +121,17 @@ func (m *memStore) Audit(_ context.Context, _, _ uuid.UUID, a string, _ uuid.UUI
 
 type fakeMeetings struct {
 	m          meeting.Meeting
+	entry      MeetingLock
 	roomMarked bool
+	attacked   int
+}
+
+func (f *fakeMeetings) LockForEntry(context.Context, uuid.UUID) (meeting.EntryState, error) {
+	return f.entry, nil
+}
+func (f *fakeMeetings) MarkPasswordAttacked(context.Context, uuid.UUID) error {
+	f.attacked++
+	return nil
 }
 
 func (f *fakeMeetings) Lookup(_ context.Context, code string) (meeting.Meeting, error) {

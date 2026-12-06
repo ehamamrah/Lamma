@@ -20,8 +20,10 @@ SET locked       = coalesce(sqlc.narg(locked), locked),
     waiting_room = coalesce(sqlc.narg(waiting_room), waiting_room),
     password_hash = CASE WHEN sqlc.arg(change_password)::bool
                       THEN nullif(sqlc.arg(password_hash)::text, '') ELSE password_hash END,
+    -- clock_timestamp(): taken after the row lock is granted, so a join that
+    -- committed while this UPDATE waited is stamped before the change.
     password_changed_at = CASE WHEN sqlc.arg(change_password)::bool
-                            THEN now() ELSE password_changed_at END
+                            THEN clock_timestamp() ELSE password_changed_at END
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 RETURNING *;
 
@@ -100,3 +102,26 @@ WHERE id IN (
 
 -- name: CountActiveMeetings :one
 SELECT count(*) FROM meetings WHERE status = 'active' AND expires_at > now();
+
+-- name: LockForEntry :one
+-- Read by joins inside their transaction. FOR SHARE: joins run side by side
+-- and cannot commit across a host's settings change; the hash is compared
+-- with the one the joiner was verified against (ADR-020).
+SELECT locked, waiting_room, coalesce(password_hash, '')::text AS password_hash,
+       (password_attacked_at IS NOT NULL
+        AND password_attacked_at > coalesce(password_changed_at, '-infinity'::timestamptz))::bool AS under_attack
+FROM meetings
+WHERE id = $1 AND status = 'active' AND expires_at > now()
+FOR SHARE;
+
+-- name: MarkPasswordAttacked :exec
+-- Writes only when not already flagged since the last password change.
+UPDATE meetings SET password_attacked_at = clock_timestamp()
+WHERE id = $1 AND status = 'active'
+  AND (password_attacked_at IS NULL
+       OR password_attacked_at <= coalesce(password_changed_at, '-infinity'::timestamptz));
+
+-- name: SetHostLockTimeout :exec
+-- Host writes wait longer than joins: new FOR SHARE readers can overtake a
+-- queued UPDATE, so a busy meeting needs a wider window (review BA10-1).
+SELECT set_config('lock_timeout', '5s', true);

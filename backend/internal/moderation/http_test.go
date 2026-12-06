@@ -21,6 +21,7 @@ func TestDecodeSettingsPassword(t *testing.T) {
 		{"string sets it", `{"password":"correct-horse"}`, ptr("correct-horse"), "", true},
 		{"null removes it", `{"password":null}`, ptr(""), "", true},
 		{"empty string is rejected, not a silent removal", `{"password":""}`, nil, "invalid_password", false},
+		{"too short is rejected before spending budget", `{"password":"short"}`, nil, "invalid_password", false},
 		{"non-string is rejected", `{"password":42}`, nil, "invalid_password", false},
 		{"budget spent", `{"password":"correct-horse"}`, nil, "rate_limited", true},
 	}

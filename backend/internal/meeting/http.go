@@ -63,6 +63,8 @@ type DTO struct {
 	WaitingRoom      bool      `json:"waitingRoom"`
 	Locked           bool      `json:"locked"`
 	ExpiresAt        time.Time `json:"expiresAt"`
+	// PasswordUnderAttack is sent to the host only.
+	PasswordUnderAttack *bool `json:"passwordUnderAttack,omitempty"`
 }
 
 type participantDTO struct {
@@ -112,11 +114,21 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, err)
 		return
 	}
+	httpx.JSON(w, http.StatusOK, h.lookupDTO(r, m))
+}
+
+// lookupDTO tailors public info to the caller: a private meeting's title is
+// for those who know the password (SP9-12); attack status is for the host.
+func (h *Handler) lookupDTO(r *http.Request, m Meeting) DTO {
 	dto := h.toDTO(m, false)
-	if _, member := access.FromContext(r.Context()); m.RequiresPassword() && !member {
-		dto.Title = "" // a private meeting's title is for those who know the password (SP9-12)
+	pr, member := access.FromContext(r.Context())
+	if m.RequiresPassword() && !member {
+		dto.Title = ""
 	}
-	httpx.JSON(w, http.StatusOK, dto)
+	if member && pr.Role == access.RoleHost {
+		dto.PasswordUnderAttack = &m.UnderAttack
+	}
+	return dto
 }
 
 func (h *Handler) toDTO(m Meeting, withURL bool) DTO {

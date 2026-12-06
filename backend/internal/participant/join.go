@@ -3,6 +3,7 @@ package participant
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 
@@ -32,11 +33,11 @@ type JoinResult struct {
 	Token       string
 }
 
-// gate is what the password check decided, carried into the entry
-// transaction and re-checked there under the meeting row lock.
+// gate is the password hash the caller was checked against ("" for none),
+// carried into the entry transaction and re-checked there under the meeting
+// row lock.
 type gate struct {
-	hash         string // the password hash the caller passed ("" for none)
-	forceWaiting bool   // the meeting's wrong-password budget is spent
+	hash string
 }
 
 // Join admits the caller, puts them in the waiting room, or resumes an
@@ -88,27 +89,37 @@ func (s *Service) passwordGate(ctx context.Context, m meeting.Meeting, in JoinIn
 	if !m.RequiresPassword() {
 		return gate{}, nil
 	}
-	force, err := s.checkPassword(ctx, m, in)
-	return gate{hash: m.PasswordHash, forceWaiting: force}, err
+	return gate{hash: m.PasswordHash}, s.checkPassword(ctx, m, in)
 }
 
 // checkPassword consumes rate-limit units BEFORE running argon2, so parallel
-// bursts cannot bypass the limits (PLAN.md §11). It reports whether the
-// meeting is under attack, in which case even a correct password waits for
-// the host instead of entering directly (SP9-1).
-func (s *Service) checkPassword(ctx context.Context, m meeting.Meeting, in JoinInput) (bool, error) {
+// bursts cannot bypass the limits (PLAN.md §11).
+func (s *Service) checkPassword(ctx context.Context, m meeting.Meeting, in JoinInput) error {
 	if err := s.chargePasswordAttempt(ctx, m, in); err != nil {
-		return false, err
+		return err
 	}
 	ok, err := s.d.Passwords.Verify(ctx, m.PasswordHash, in.Password)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !ok {
-		s.d.PasswordFailures.Record(ctx, m.ID.String())
-		return false, errInvalidPassword
+		s.recordFailure(ctx, m.ID)
+		return errInvalidPassword
 	}
-	return s.d.PasswordFailures.Exceeded(ctx, m.ID.String()), nil
+	return nil
+}
+
+// recordFailure counts a wrong password. Once the meeting's budget is spent
+// it is flagged in Postgres until the host changes the password; until then
+// even correct passwords wait for the host (SP9-1, SP10-1). Best effort.
+func (s *Service) recordFailure(ctx context.Context, meetingID uuid.UUID) {
+	s.d.PasswordFailures.Record(ctx, meetingID.String())
+	if !s.d.PasswordFailures.Exceeded(ctx, meetingID.String()) {
+		return
+	}
+	if err := s.d.Meetings.MarkPasswordAttacked(ctx, meetingID); err != nil {
+		slog.WarnContext(ctx, "flag password attack failed", slog.Any("error", err))
+	}
 }
 
 func (s *Service) chargePasswordAttempt(ctx context.Context, m meeting.Meeting, in JoinInput) error {
@@ -148,27 +159,40 @@ func (s *Service) insertGuest(ctx context.Context, meetingID uuid.UUID, n NewPar
 // A password set, changed or removed after the caller's check fails the
 // entry; the caller asks again (ADR-020).
 func (s *Service) entryStatus(ctx context.Context, meetingID uuid.UUID, origin []byte, g gate) (access.Status, error) {
-	lock, err := s.d.Store.LockMeeting(ctx, meetingID)
+	e, err := s.d.Meetings.LockForEntry(ctx, meetingID)
 	if err != nil {
 		return "", err
 	}
 	switch {
-	case lock.Locked:
+	case e.Locked:
 		return "", errLocked
-	case lock.PasswordHash != g.hash:
+	case e.PasswordHash != g.hash:
 		return "", errPasswordChanged
-	case !lock.WaitingRoom && !g.forceWaiting:
+	case !e.WaitingRoom && !heldBack(e, g):
 		return access.StatusAdmitted, nil
 	}
-	return access.StatusWaiting, s.checkWaitingCaps(ctx, meetingID, origin)
+	return access.StatusWaiting, s.checkWaitingCaps(ctx, meetingID, origin, g.hash != "")
 }
 
-func (s *Service) checkWaitingCaps(ctx context.Context, meetingID uuid.UUID, origin []byte) error {
+// heldBack: while the meeting is under attack, a password joiner waits for
+// the host even with the right password (SP10-1).
+func heldBack(e meeting.EntryState, g gate) bool { return e.UnderAttack && g.hash != "" }
+
+// checkWaitingCaps runs under the origin's advisory lock, so the per-origin
+// cap is exact; the meeting-wide total is a soft cap.
+func (s *Service) checkWaitingCaps(ctx context.Context, meetingID uuid.UUID, origin []byte, verified bool) error {
+	if err := s.d.Store.LockOrigin(ctx, meetingID, origin); err != nil {
+		return err
+	}
 	byOrigin, total, err := s.d.Store.CountWaiting(ctx, meetingID, origin)
 	if err != nil {
 		return err
 	}
-	if byOrigin >= maxWaitingPerOrigin || total >= maxWaitingPerMeeting {
+	perOrigin := int64(maxWaitingPerOrigin)
+	if verified {
+		perOrigin = maxVerifiedWaitingPerOrigin
+	}
+	if byOrigin >= perOrigin || total >= maxWaitingPerMeeting {
 		return errWaitingFull
 	}
 	return nil

@@ -97,7 +97,7 @@ const clearGhosts = `-- name: ClearGhosts :execrows
 UPDATE participants SET in_room = false
 WHERE meeting_id = $1 AND in_room
   AND in_room_at < now() - interval '1 minute'
-  AND id <> ALL($2::uuid[])
+  AND id <> ALL(coalesce($2::uuid[], '{}'))
 `
 
 type ClearGhostsParams struct {
@@ -385,38 +385,6 @@ func (q *Queries) ListFreshWaiting(ctx context.Context, meetingID uuid.UUID) ([]
 	return items, nil
 }
 
-const lockMeeting = `-- name: LockMeeting :one
-SELECT id, locked, waiting_room, password_hash, password_changed_at
-FROM meetings
-WHERE id = $1 AND status = 'active' AND expires_at > now()
-FOR SHARE
-`
-
-type LockMeetingRow struct {
-	ID                uuid.UUID
-	Locked            bool
-	WaitingRoom       bool
-	PasswordHash      *string
-	PasswordChangedAt *time.Time
-}
-
-// FOR SHARE: joins run side by side, while a host's settings UPDATE waits
-// for in-flight joins and they wait for it (PLAN.md §6 Transactions).
-// password_hash is re-read here so a join verified against an older
-// password cannot commit after the host changes it.
-func (q *Queries) LockMeeting(ctx context.Context, id uuid.UUID) (LockMeetingRow, error) {
-	row := q.db.QueryRow(ctx, lockMeeting, id)
-	var i LockMeetingRow
-	err := row.Scan(
-		&i.ID,
-		&i.Locked,
-		&i.WaitingRoom,
-		&i.PasswordHash,
-		&i.PasswordChangedAt,
-	)
-	return i, err
-}
-
 const lockOrigin = `-- name: LockOrigin :exec
 SELECT pg_advisory_xact_lock(hashtextextended(
   $1::uuid::text || encode($2::bytea, 'hex'), 0))
@@ -549,6 +517,35 @@ func (q *Queries) RemoveGuest(ctx context.Context, arg RemoveGuestParams) (Parti
 	var previous_status ParticipantStatus
 	err := row.Scan(&previous_status)
 	return previous_status, err
+}
+
+const requireReverify = `-- name: RequireReverify :many
+UPDATE participants SET status = 'left', status_at = clock_timestamp()
+WHERE meeting_id = $1 AND role = 'guest' AND status IN ('admitted', 'waiting') AND NOT in_room
+RETURNING id
+`
+
+// After a password change, guests not connected right now (admitted with a
+// closed tab, or waiting) must give the new password to come back
+// (review SP10-2). Connected guests stay; the host can remove them.
+func (q *Queries) RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, requireReverify, meetingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setParticipantStatus = `-- name: SetParticipantStatus :one

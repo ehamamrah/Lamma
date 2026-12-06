@@ -26,20 +26,10 @@ func NewPGStore(tx *postgres.TxManager) *PGStore { return &PGStore{tx: tx} }
 
 func (s *PGStore) q(ctx context.Context) *store.Queries { return store.New(s.tx.Conn(ctx)) }
 
-// LockMeeting share-locks the meeting row; call inside a transaction.
-func (s *PGStore) LockMeeting(ctx context.Context, meetingID uuid.UUID) (MeetingLock, error) {
-	row, err := s.q(ctx).LockMeeting(ctx, meetingID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return MeetingLock{}, apperr.ErrNotFound
-	}
-	if err != nil {
-		return MeetingLock{}, fmt.Errorf("lock meeting: %w", err)
-	}
-	hash := ""
-	if row.PasswordHash != nil {
-		hash = *row.PasswordHash
-	}
-	return MeetingLock{Locked: row.Locked, WaitingRoom: row.WaitingRoom, PasswordHash: hash}, nil
+// RequireReverify sends disconnected guests back to "left" after a password
+// change, so their next join needs the new password (review SP10-2).
+func (s *PGStore) RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	return s.q(ctx).RequireReverify(ctx, meetingID)
 }
 
 // Insert creates a participant with a fresh UUIDv7.

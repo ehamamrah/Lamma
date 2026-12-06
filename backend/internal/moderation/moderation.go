@@ -25,6 +25,7 @@ type Participants interface {
 	DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID) (int, error)
 	ListWaiting(ctx context.Context, meetingID uuid.UUID) ([]participant.Participant, error)
 	RecordMute(ctx context.Context, meetingID, actor, target uuid.UUID) error
+	RequireReverify(ctx context.Context, meetingID uuid.UUID) error
 }
 
 // Meetings is implemented by the meeting module.
@@ -139,7 +140,12 @@ func (s *Service) UpdateSettings(ctx context.Context, pr access.Principal, in me
 	if err := authorize(pr, access.ActionModerate); err != nil {
 		return meeting.Meeting{}, err
 	}
-	return s.meetings.UpdateSettings(ctx, pr.MeetingID, pr.ParticipantID, in)
+	m, err := s.meetings.UpdateSettings(ctx, pr.MeetingID, pr.ParticipantID, in)
+	if err != nil || in.Password == nil || *in.Password == "" {
+		return m, err
+	}
+	// A new password: guests not connected right now must give it to return.
+	return m, s.parts.RequireReverify(ctx, pr.MeetingID)
 }
 
 // End ends the meeting for everyone and closes the LiveKit room. If LiveKit

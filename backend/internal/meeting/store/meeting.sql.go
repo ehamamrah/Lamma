@@ -142,7 +142,7 @@ func (q *Queries) ExpireMeetings(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const getOpenMeetingByCode = `-- name: GetOpenMeetingByCode :one
-SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at FROM meetings
+SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at, password_attacked_at FROM meetings
 WHERE code = $1 AND status = 'active' AND expires_at > now()
 `
 
@@ -166,12 +166,13 @@ func (q *Queries) GetOpenMeetingByCode(ctx context.Context, code string) (Meetin
 		&i.ReconcileAfter,
 		&i.SweepAfter,
 		&i.PasswordChangedAt,
+		&i.PasswordAttackedAt,
 	)
 	return i, err
 }
 
 const getOpenMeetingByID = `-- name: GetOpenMeetingByID :one
-SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at FROM meetings
+SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at, password_attacked_at FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 `
 
@@ -194,6 +195,7 @@ func (q *Queries) GetOpenMeetingByID(ctx context.Context, id uuid.UUID) (Meeting
 		&i.ReconcileAfter,
 		&i.SweepAfter,
 		&i.PasswordChangedAt,
+		&i.PasswordAttackedAt,
 	)
 	return i, err
 }
@@ -264,6 +266,50 @@ func (q *Queries) IsMeetingOpen(ctx context.Context, id uuid.UUID) (bool, error)
 	return open, err
 }
 
+const lockForEntry = `-- name: LockForEntry :one
+SELECT locked, waiting_room, coalesce(password_hash, '')::text AS password_hash,
+       (password_attacked_at IS NOT NULL
+        AND password_attacked_at > coalesce(password_changed_at, '-infinity'::timestamptz))::bool AS under_attack
+FROM meetings
+WHERE id = $1 AND status = 'active' AND expires_at > now()
+FOR SHARE
+`
+
+type LockForEntryRow struct {
+	Locked       bool
+	WaitingRoom  bool
+	PasswordHash string
+	UnderAttack  bool
+}
+
+// Read by joins inside their transaction. FOR SHARE: joins run side by side
+// and cannot commit across a host's settings change; the hash is compared
+// with the one the joiner was verified against (ADR-020).
+func (q *Queries) LockForEntry(ctx context.Context, id uuid.UUID) (LockForEntryRow, error) {
+	row := q.db.QueryRow(ctx, lockForEntry, id)
+	var i LockForEntryRow
+	err := row.Scan(
+		&i.Locked,
+		&i.WaitingRoom,
+		&i.PasswordHash,
+		&i.UnderAttack,
+	)
+	return i, err
+}
+
+const markPasswordAttacked = `-- name: MarkPasswordAttacked :exec
+UPDATE meetings SET password_attacked_at = clock_timestamp()
+WHERE id = $1 AND status = 'active'
+  AND (password_attacked_at IS NULL
+       OR password_attacked_at <= coalesce(password_changed_at, '-infinity'::timestamptz))
+`
+
+// Writes only when not already flagged since the last password change.
+func (q *Queries) MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markPasswordAttacked, id)
+	return err
+}
+
 const markRoomClosed = `-- name: MarkRoomClosed :exec
 UPDATE meetings SET room_closed_at = now(), room_created_at = NULL WHERE id = $1
 `
@@ -315,16 +361,29 @@ func (q *Queries) ReopenRoomForClosing(ctx context.Context, id uuid.UUID) error 
 	return err
 }
 
+const setHostLockTimeout = `-- name: SetHostLockTimeout :exec
+SELECT set_config('lock_timeout', '5s', true)
+`
+
+// Host writes wait longer than joins: new FOR SHARE readers can overtake a
+// queued UPDATE, so a busy meeting needs a wider window (review BA10-1).
+func (q *Queries) SetHostLockTimeout(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setHostLockTimeout)
+	return err
+}
+
 const updateMeetingSettings = `-- name: UpdateMeetingSettings :one
 UPDATE meetings
 SET locked       = coalesce($2, locked),
     waiting_room = coalesce($3, waiting_room),
     password_hash = CASE WHEN $4::bool
                       THEN nullif($5::text, '') ELSE password_hash END,
+    -- clock_timestamp(): taken after the row lock is granted, so a join that
+    -- committed while this UPDATE waited is stamped before the change.
     password_changed_at = CASE WHEN $4::bool
-                            THEN now() ELSE password_changed_at END
+                            THEN clock_timestamp() ELSE password_changed_at END
 WHERE id = $1 AND status = 'active' AND expires_at > now()
-RETURNING id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at
+RETURNING id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at, password_attacked_at
 `
 
 type UpdateMeetingSettingsParams struct {
@@ -361,6 +420,7 @@ func (q *Queries) UpdateMeetingSettings(ctx context.Context, arg UpdateMeetingSe
 		&i.ReconcileAfter,
 		&i.SweepAfter,
 		&i.PasswordChangedAt,
+		&i.PasswordAttackedAt,
 	)
 	return i, err
 }

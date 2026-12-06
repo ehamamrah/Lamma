@@ -14,7 +14,7 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
 
-type fakeParts struct{ removed, admitted int }
+type fakeParts struct{ removed, admitted, reverified int }
 
 func (f *fakeParts) Admit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	f.admitted++
@@ -30,6 +30,10 @@ func (f *fakeParts) ListWaiting(context.Context, uuid.UUID) ([]participant.Parti
 	return nil, nil
 }
 func (f *fakeParts) RecordMute(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error { return nil }
+func (f *fakeParts) RequireReverify(context.Context, uuid.UUID) error {
+	f.reverified++
+	return nil
+}
 
 type fakeMeetings struct{ closed bool }
 
@@ -103,6 +107,33 @@ func TestLiveKitFailureIsDeferredNotFailed(t *testing.T) {
 			res, err := svc.End(context.Background(), principal(access.RoleHost))
 			if err != nil || res.LiveKitPending != tt.wantPending || meetings.closed == tt.wantPending {
 				t.Fatalf("res=%+v err=%v closed=%v", res, err, meetings.closed)
+			}
+		})
+	}
+}
+
+// SP10-2: a new password sends disconnected guests back through the check;
+// removing it or other settings changes do not.
+func TestNewPasswordRequiresReverify(t *testing.T) {
+	pw, none, on := "brand-new-pass", "", true
+	tests := []struct {
+		name string
+		in   meeting.Settings
+		want int
+	}{
+		{"new password", meeting.Settings{Password: &pw}, 1},
+		{"password removed", meeting.Settings{Password: &none}, 0},
+		{"lock only", meeting.Settings{Locked: &on}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parts := &fakeParts{}
+			svc := NewService(parts, &fakeMeetings{}, fakeRoom{}, fakeChat{}, time.Second)
+			if _, err := svc.UpdateSettings(context.Background(), principal(access.RoleHost), tt.in); err != nil {
+				t.Fatal(err)
+			}
+			if parts.reverified != tt.want {
+				t.Fatalf("reverify calls = %d, want %d", parts.reverified, tt.want)
 			}
 		})
 	}

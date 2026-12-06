@@ -18,6 +18,8 @@ type Store interface {
 	GetOpenByID(ctx context.Context, id uuid.UUID) (Meeting, error)
 	UpdateSettings(ctx context.Context, id, actor uuid.UUID, s storedSettings) (Meeting, error)
 	End(ctx context.Context, id uuid.UUID, actor *uuid.UUID) (bool, error)
+	LockForEntry(ctx context.Context, id uuid.UUID) (EntryState, error)
+	MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error
 	RoomStore
 }
 
@@ -137,7 +139,7 @@ func (s *Service) validate(in CreateInput) (name, title string, ttl time.Duratio
 		return "", "", 0, errInvalidTitle
 	}
 	if in.Password != "" && !ValidPassword(in.Password) {
-		return "", "", 0, errInvalidPassword
+		return "", "", 0, ErrInvalidPassword
 	}
 	ttl = in.ExpiresIn
 	if ttl == 0 {

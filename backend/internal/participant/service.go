@@ -12,7 +12,7 @@ import (
 
 // Store is the persistence port for membership (join, waiting room, moderation).
 type Store interface {
-	LockMeeting(ctx context.Context, meetingID uuid.UUID) (MeetingLock, error)
+	LockOrigin(ctx context.Context, meetingID uuid.UUID, origin []byte) error
 	Insert(ctx context.Context, n NewParticipant) (Participant, error)
 	Get(ctx context.Context, meetingID, id uuid.UUID) (Participant, error)
 	Transition(ctx context.Context, t Transition) (Participant, error)
@@ -22,16 +22,8 @@ type Store interface {
 	DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID) ([]uuid.UUID, error)
 	HostID(ctx context.Context, meetingID uuid.UUID) (uuid.UUID, error)
 	ReleaseLease(ctx context.Context, id uuid.UUID) error
+	RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error)
 	Audit(ctx context.Context, meetingID, actor uuid.UUID, action string, target uuid.UUID) error
-}
-
-// MeetingLock is the meeting row locked FOR UPDATE inside a transaction.
-type MeetingLock struct {
-	Locked      bool
-	WaitingRoom bool
-	// PasswordHash is re-read under the lock so a join verified against an
-	// older password cannot commit after the host changes it (ADR-020).
-	PasswordHash string
 }
 
 // NewParticipant is the data needed to insert a participant.
@@ -58,6 +50,9 @@ type Transition struct {
 // MeetingLookup resolves meetings by public code.
 type MeetingLookup interface {
 	Lookup(ctx context.Context, code string) (meeting.Meeting, error)
+	// LockForEntry share-locks the meeting inside the caller's transaction.
+	LockForEntry(ctx context.Context, id uuid.UUID) (meeting.EntryState, error)
+	MarkPasswordAttacked(ctx context.Context, id uuid.UUID) error
 }
 
 // Notifier delivers waiting-room events (best effort, after commit).

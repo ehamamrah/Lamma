@@ -32,6 +32,10 @@ func (f *fakeStore) UpdateSettings(_ context.Context, _, _ uuid.UUID, s storedSe
 	f.settings = append(f.settings, s)
 	return Meeting{PasswordHash: s.PasswordHash}, nil
 }
+func (f *fakeStore) LockForEntry(context.Context, uuid.UUID) (EntryState, error) {
+	return EntryState{}, nil
+}
+func (f *fakeStore) MarkPasswordAttacked(context.Context, uuid.UUID) error    { return nil }
 func (f *fakeStore) End(context.Context, uuid.UUID, *uuid.UUID) (bool, error) { return true, nil }
 func (f *fakeStore) GetOpenByID(context.Context, uuid.UUID) (Meeting, error)  { return Meeting{}, nil }
 func (f *fakeStore) IsOpen(context.Context, uuid.UUID) (bool, error)          { return true, nil }

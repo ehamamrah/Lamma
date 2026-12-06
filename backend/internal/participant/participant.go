@@ -41,10 +41,13 @@ type Intruder struct {
 
 // Limits on abuse of the waiting room and seats (PLAN.md §6, §9).
 const (
-	maxWaitingPerOrigin        = 3
-	maxWaitingPerMeeting       = 50
-	maxUnconnectedPerOrigin    = 3
-	maxLeasesWithoutConnecting = 3
+	maxWaitingPerOrigin = 3
+	// Waiters who proved the password (e.g. held back while the meeting is
+	// under attack) are not anonymous: let an office NAT queue more of them.
+	maxVerifiedWaitingPerOrigin = 20
+	maxWaitingPerMeeting        = 50
+	maxUnconnectedPerOrigin     = 3
+	maxLeasesWithoutConnecting  = 3
 )
 
 // Errors returned by the participant module.

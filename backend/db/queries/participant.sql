@@ -1,13 +1,3 @@
--- name: LockMeeting :one
--- FOR SHARE: joins run side by side, while a host's settings UPDATE waits
--- for in-flight joins and they wait for it (PLAN.md §6 Transactions).
--- password_hash is re-read here so a join verified against an older
--- password cannot commit after the host changes it.
-SELECT id, locked, waiting_room, password_hash, password_changed_at
-FROM meetings
-WHERE id = $1 AND status = 'active' AND expires_at > now()
-FOR SHARE;
-
 -- name: LockOrigin :exec
 -- Serialises seat claims of one network in one meeting only, so the
 -- per-origin cap holds without callers on other networks waiting.
@@ -140,4 +130,12 @@ VALUES ($1, $2, $3, $4);
 UPDATE participants SET in_room = false
 WHERE meeting_id = sqlc.arg(meeting_id) AND in_room
   AND in_room_at < now() - interval '1 minute'
-  AND id <> ALL(sqlc.arg(live)::uuid[]);
+  AND id <> ALL(coalesce(sqlc.arg(live)::uuid[], '{}'));
+
+-- name: RequireReverify :many
+-- After a password change, guests not connected right now (admitted with a
+-- closed tab, or waiting) must give the new password to come back
+-- (review SP10-2). Connected guests stay; the host can remove them.
+UPDATE participants SET status = 'left', status_at = clock_timestamp()
+WHERE meeting_id = $1 AND role = 'guest' AND status IN ('admitted', 'waiting') AND NOT in_room
+RETURNING id;

@@ -47,6 +47,7 @@ type Limiter struct {
 	secret     []byte
 	rejections *prometheus.CounterVec
 	skipUntil  atomic.Int64
+	inFallback atomic.Bool // fallback buckets exist; dropped once Redis answers
 	mu         sync.Mutex
 	fallback   map[string]*rate.Limiter
 }
@@ -78,6 +79,9 @@ func (l *Limiter) Allow(ctx context.Context, p Policy, key string) error {
 	if err != nil {
 		l.skipUntil.Store(time.Now().Add(skipWindow).UnixNano())
 		return l.degraded(ctx, p, id, err)
+	}
+	if l.inFallback.Load() {
+		l.dropFallback()
 	}
 	if res.Allowed > 0 {
 		return nil
@@ -118,14 +122,28 @@ func (l *Limiter) degraded(ctx context.Context, p Policy, id string, err error) 
 	return l.reject(p, p.Rate.Period/time.Duration(p.Rate.Count))
 }
 
+// dropFallback forgets per-replica buckets once Redis is authoritative again.
+func (l *Limiter) dropFallback() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	clear(l.fallback)
+	l.inFallback.Store(false)
+}
+
 func (l *Limiter) fallbackFor(p Policy, id string) *rate.Limiter {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.inFallback.Store(true)
 	if lim, ok := l.fallback[id]; ok {
 		return lim
 	}
 	if len(l.fallback) >= maxFallbackKeys {
-		clear(l.fallback) // bounded memory; brief leniency is acceptable in degraded mode
+		// Full: new keys share one bucket per policy. Clearing the map would
+		// reset every client, so cycling addresses could wipe all limits.
+		id = "overflow|" + p.Name
+		if lim, ok := l.fallback[id]; ok {
+			return lim
+		}
 	}
 	lim := rate.NewLimiter(rate.Every(p.Rate.Period/time.Duration(p.Rate.Count)), p.Rate.Count)
 	l.fallback[id] = lim

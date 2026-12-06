@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/sync/semaphore"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
@@ -70,6 +71,8 @@ func (h *Hasher) Verify(ctx context.Context, encoded, pw string) (bool, error) {
 }
 
 func (h *Hasher) derive(ctx context.Context, pw string, salt []byte) ([]byte, error) {
+	// NFC: the same password typed on another OS or IME must match.
+	pw = norm.NFC.String(pw)
 	waitCtx, cancel := context.WithTimeout(ctx, gateWait)
 	defer cancel()
 	if err := h.gate.Acquire(waitCtx, 1); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -76,6 +77,9 @@ func (s *Service) checkPassword(ctx context.Context, m meeting.Meeting, in JoinI
 	}
 	if in.Password == "" {
 		return errPasswordRequired
+	}
+	if utf8.RuneCountInString(in.Password) > maxPasswordRunes {
+		return errInvalidPassword // no budget spent and no argon2 on junk input
 	}
 	if err := s.d.PasswordLimit(ctx, in.IPKey+"|"+m.ID.String()); err != nil {
 		return err

@@ -27,7 +27,7 @@ type infra struct {
 
 func openInfra(ctx context.Context, cfg config.Config) (*infra, error) {
 	in := &infra{metrics: metrics.New()}
-	tracing, err := telemetry.Setup(ctx, cfg.OTLPEndpoint, Version)
+	tracing, err := telemetry.Setup(ctx, cfg.OTLPEndpoint, Version, !cfg.IsProduction())
 	if err != nil {
 		return nil, err
 	}

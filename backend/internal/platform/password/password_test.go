@@ -64,3 +64,16 @@ func TestGateRejectsWhenSaturated(t *testing.T) {
 		t.Fatal("gate wait must be bounded")
 	}
 }
+
+// SP9-11: "é" typed as one code point or as e + combining accent must match.
+func TestVerifyNormalisesUnicode(t *testing.T) {
+	h := NewHasher(1)
+	enc, err := h.Hash(context.Background(), "café-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := h.Verify(context.Background(), enc, "café-secret")
+	if err != nil || !ok {
+		t.Fatalf("decomposed form rejected: ok=%v err=%v", ok, err)
+	}
+}

@@ -109,7 +109,7 @@ func loadApp(r *reader) Config {
 		TrustedProxies:      r.prefixes("TRUSTED_PROXY_CIDRS", ""),
 		CORSOrigins:         r.list("CORS_ALLOWED_ORIGINS"),
 		OriginHashKey:       []byte(r.required("ORIGIN_HASH_KEY")),
-		Argon2MaxConcurrent: r.integer("ARGON2_MAX_CONCURRENT", runtime.NumCPU()),
+		Argon2MaxConcurrent: r.integer("ARGON2_MAX_CONCURRENT", runtime.GOMAXPROCS(0)),
 		OTLPEndpoint:        r.str("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 	}
 }

@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -97,6 +98,43 @@ func TestFallbackIsPerClient(t *testing.T) {
 	}
 	if err := l.Allow(ctx, p, "victim"); err != nil {
 		t.Fatalf("other clients must keep their own budget in degraded mode: %v", err)
+	}
+}
+
+// SP9-7: a full fallback map must not reset everyone's bucket; an attacker
+// cycling addresses lands in one shared overflow bucket instead.
+func TestFullFallbackKeepsExistingBuckets(t *testing.T) {
+	l, mr := newTestLimiter(t)
+	mr.Close()
+	p := Policy{Name: "g", Rate: config.Rate{Count: 1, Period: time.Hour}}
+	ctx := context.Background()
+	_ = l.Allow(ctx, p, "abuser")
+	for i := range maxFallbackKeys {
+		_ = l.Allow(ctx, p, fmt.Sprintf("cycle-%d", i))
+	}
+	if err := l.Allow(ctx, p, "abuser"); !apperr.IsKind(err, apperr.KindRateLimited) {
+		t.Fatalf("abuser's bucket was reset by key cycling: %v", err)
+	}
+	if n := len(l.fallback); n > maxFallbackKeys+1 {
+		t.Fatalf("fallback grew to %d keys", n)
+	}
+}
+
+func TestFallbackDroppedWhenRedisRecovers(t *testing.T) {
+	l, mr := newTestLimiter(t)
+	addr := mr.Addr()
+	mr.Close()
+	p := Policy{Name: "g", Rate: config.Rate{Count: 5, Period: time.Minute}}
+	_ = l.Allow(context.Background(), p, "k")
+	if err := mr.StartAddr(addr); err != nil {
+		t.Fatal(err)
+	}
+	l.skipUntil.Store(0)
+	if err := l.Allow(context.Background(), p, "k"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(l.fallback); n != 0 || l.inFallback.Load() {
+		t.Fatalf("fallback kept %d keys after recovery", n)
 	}
 }
 

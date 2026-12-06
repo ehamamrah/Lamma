@@ -23,11 +23,17 @@ type SessionResolver interface {
 
 // LoadPrincipal resolves the session cookie, if present, for routes under
 // /meetings/{code}. The principal must belong to the meeting in the URL.
-// Requests without a valid session continue anonymously.
+// Requests without a valid session continue anonymously; a failed lookup is
+// a 503, never anonymous, so /join cannot mint a stray guest for a host or a
+// removed guest during a database blip.
 func LoadPrincipal(res SessionResolver, cookies Cookies) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, ok := resolve(r, res, cookies)
+			p, ok, err := resolve(r, res, cookies)
+			if err != nil {
+				httpx.Error(w, r, apperr.ErrBusy.WithRetry(2*time.Second))
+				return
+			}
 			if !ok {
 				next.ServeHTTP(w, r)
 				return
@@ -40,19 +46,20 @@ func LoadPrincipal(res SessionResolver, cookies Cookies) func(http.Handler) http
 	}
 }
 
-func resolve(r *http.Request, res SessionResolver, cookies Cookies) (Principal, bool) {
+func resolve(r *http.Request, res SessionResolver, cookies Cookies) (Principal, bool, error) {
 	token, ok := cookies.Read(r)
 	if !ok {
-		return Principal{}, false
+		return Principal{}, false, nil
 	}
 	p, err := res.Resolve(r.Context(), token)
-	if err != nil {
-		if !errors.Is(err, ErrUnknownSession) {
-			slog.ErrorContext(r.Context(), "session resolve failed", slog.Any("error", err))
-		}
-		return Principal{}, false
+	if errors.Is(err, ErrUnknownSession) {
+		return Principal{}, false, nil
 	}
-	return p, p.Code == chi.URLParam(r, "code")
+	if err != nil {
+		slog.ErrorContext(r.Context(), "session resolve failed", slog.Any("error", err))
+		return Principal{}, false, err
+	}
+	return p, p.Code == chi.URLParam(r, "code"), nil
 }
 
 // FromContext returns the request principal, if any.

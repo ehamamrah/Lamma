@@ -44,6 +44,8 @@ const (
 	maxWaitingPerMeeting       = 50
 	maxUnconnectedPerOrigin    = 3
 	maxLeasesWithoutConnecting = 3
+	// maxPasswordRunes matches the longest password a meeting can be given.
+	maxPasswordRunes = 64
 )
 
 // Errors returned by the participant module.

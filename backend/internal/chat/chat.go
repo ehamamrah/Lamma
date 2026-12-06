@@ -1,6 +1,7 @@
 // Package chat implements meeting chat. Messages go through the API (so they
-// are validated and rate-limited) and are fanned out by LiveKit SendData;
-// clients have no data-publish permission (PLAN.md A4, ADR-004).
+// are validated and rate-limited) and are fanned out by LiveKit SendData.
+// Clients may publish data (reactions, whiteboard: ADR-017), but chat is
+// accepted only from server packets, so it cannot be spoofed (PLAN.md A4).
 package chat
 
 import (

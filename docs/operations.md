@@ -139,6 +139,8 @@ Defaults are in [.env.example](../.env.example) and
 | `CORS_ALLOWED_ORIGINS` | empty | Extra allowed origins (https only in production) |
 | `MEETING_DEFAULT_TTL` / `MEETING_MAX_TTL` / `MEETING_RETENTION` | `24h` / `168h` / `168h` | Meeting lifetime and data retention |
 | `RATE_LIMIT_*` | see `.env.example` | `N/period`, e.g. `10/m`, `5/15m` |
+| `RATE_LIMIT_GENERAL` / `RATE_LIMIT_GENERAL_IP` | `120/m` / `600/m` | General budget per session (per IP without one), behind a coarse per-IP ceiling checked before the session lookup |
+| `RATE_LIMIT_CREATE` / `RATE_LIMIT_CREATE_NET` | `10/h` / `30/h` | Meeting creation per IP (/64) and per network (/48) |
 | `RATE_LIMIT_PASSWORD_*` | `NET=30/h`, `FAILURES=30/h`, `CHANGE=5/10m` | Private-meeting brute-force controls (see security.md) |
 | `ARGON2_MAX_CONCURRENT` | `GOMAXPROCS` | Password-hashing slots (19 MiB each) |
 | `API_MEM_LIMIT` | `1g` | API container memory limit |

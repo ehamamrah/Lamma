@@ -269,3 +269,31 @@ reviewed the implementation.
 | BA10-4..7 | Low | INVALID-index recovery; typo spent the change budget; long functions; `ALL(NULL)` | Recovery documented; validate before charging; helpers; `coalesce` |
 | BA10-8 | Info | Guests who first entered before a change are asked on every return | **Accepted** and stated in ADR-020 |
 | CI | — | `funlen` on `postgres.Connect`; stale sqlc comment | Session settings split out; code regenerated; lint run locally with the CI-pinned version before pushing |
+
+## Phase 11: performance, locking, limiter and transport review
+
+Two reviewers (architecture, security/performance) reviewed independently,
+then critiqued each other's findings before implementation.
+
+| # | Sev | Finding | Resolution |
+| --- | --- | --- | --- |
+| A1 | P1 | No request deadline: handlers queued on a full pool after nginx gave up | 10s context deadline on `/api` (SSE exempt); `DeadlineExceeded` → 503 `Retry-After` |
+| A2 | P1 | go-redis ignored context deadlines on reads; 3 retries | `ContextTimeoutEnabled`, `MaxRetries=1`: the limiter's 150ms budget now holds |
+| A3 / BA9-8 | P1 | Deny-all and re-verify published one Redis message per guest | One pipelined round trip, 1s budget |
+| A4 | P1 | Decisions published while the hub re-subscribed were lost | Every re-subscription tells local streams to re-read their status |
+| A5 | P1 | General limit keyed by IP: offices behind one NAT got 429s | 120/min per session after the session lookup, behind a 600/min per-IP ceiling before it (B: session-only keys would let cheap sessions multiply budgets) |
+| A6 | P2 | Password change and guest re-verification committed separately | One transaction; waiters notified after commit |
+| A7 / A8 | P2 | Go idle timeout equal to nginx keepalive; pool lifetimes expired together | `IdleTimeout` 75s; `MaxConnLifetimeJitter` 5m |
+| A9 | P2 | Unbounded LiveKit sockets; token path could wait ~9s on CreateRoom | `MaxConnsPerHost` 64; 4s budget on room creation |
+| A10 | P2 | Webhook evictions retried for ~9s while LiveKit waited | One 2s attempt; failures left to the intruder reconciler |
+| A11 / B2 | Med | Two round trips per wrong password; a Redis blip could flag a meeting as attacked until the password changed | `Record` returns Within/Spent/Unknown in one round trip; only Spent escalates |
+| B1 | **High** | Meeting creation multiplied by rotating /64s in one /48 | `RATE_LIMIT_CREATE_NET` (30/h per /48), fail-closed |
+| B3 / SP9-7 | Med | A full fallback map sent new clients into one shared, throttling bucket | Fail-open policies stop tracking new keys when full; existing buckets kept |
+| B6 | Low | `/api/` inherited the SPA CSP, hiding the API's strict one | Security headers per location only; API headers pass through |
+| B7 | Low | Plaintext DB/Redis/LiveKit not guarded in production | Off-host services require `sslmode=verify-full`, `rediss://`, `https://` |
+| B9 | Low | HMAC allocation per limiter check | Pooled hashers (A considered it optional; kept with an equivalence test) |
+| SP9-8 | Low | Redis `volatile-lru` could evict limiter keys and reset fail-closed budgets | `noeviction`: writes fail and the documented failure modes apply |
+| B8 | Low | Docs said clients cannot publish data | Comment fixed; ADR-017 already records the grant (A: required by reactions and whiteboard) |
+| B4 | Med | Waiting room fillable from 17 IPv4 addresses or one /60 | **Deferred**: per-/48 cap needs a migration; hosts can lock or deny all |
+| B5 | Low | SSE cap (2000 per replica) can be held by one actor | **Deferred**: clients fall back to polling `/me`; nginx `limit_conn` per /64 |
+| A12 | Info | `FOR SHARE` on every join | **Accepted** (bounded by the pool) |

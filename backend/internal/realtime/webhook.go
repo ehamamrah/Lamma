@@ -90,8 +90,18 @@ func (h *WebhookHandler) joined(ctx context.Context, room string, p *livekit.Par
 		return nil
 	}
 	slog.WarnContext(ctx, "evicting unauthorized participant", slog.String("meeting_id", room))
-	return h.lk.RemoveParticipant(context.WithoutCancel(ctx), room, p.GetIdentity())
+	// LiveKit waits on this response, so the eviction gets one short window;
+	// if it fails the intruder reconciler (ClaimIntruders) retries it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), evictBudget)
+	defer cancel()
+	if err := h.lk.RemoveParticipant(ctx, room, p.GetIdentity()); err != nil {
+		slog.WarnContext(ctx, "eviction deferred to reconciler", slog.String("meeting_id", room), slog.Any("error", err))
+	}
+	return nil
 }
+
+// evictBudget bounds the in-webhook eviction attempt (review A10).
+const evictBudget = 2 * time.Second
 
 // authorize records presence; identities or rooms that are not ours are
 // unauthorized (this deployment runs no egress/agents, so every legitimate

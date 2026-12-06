@@ -56,6 +56,9 @@ type Limits struct {
 	Token, Chat, ChatMeeting, Moderation                   Rate
 	// Password brute-force controls (SP9-1, ADR-020).
 	PasswordNet, PasswordFailures, PasswordChange Rate
+	// GeneralIP is the coarse per-address ceiling checked before the session
+	// lookup; General then applies per session (per address without one).
+	GeneralIP Rate
 	// Meeting creation per network (IPv4 address or IPv6 /48).
 	CreateNet Rate
 }
@@ -140,7 +143,9 @@ func loadMeeting(r *reader) Meeting {
 func loadLimits(r *reader) Limits {
 	return Limits{
 		General: r.rate("RATE_LIMIT_GENERAL", "120/m"),
-		Create:  r.rate("RATE_LIMIT_CREATE", "10/h"),
+		// Sized for an office behind one NAT joining together.
+		GeneralIP: r.rate("RATE_LIMIT_GENERAL_IP", "600/m"),
+		Create:    r.rate("RATE_LIMIT_CREATE", "10/h"),
 		// /64 rotation inside one /48 must not multiply the create budget.
 		CreateNet:   r.rate("RATE_LIMIT_CREATE_NET", "30/h"),
 		Lookup:      r.rate("RATE_LIMIT_LOOKUP", "30/m"),

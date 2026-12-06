@@ -65,17 +65,27 @@ export function onRoomError() {
   set({ grant: null, stage: 'error', error: 'Could not connect to the media server.' });
 }
 
+/** Server answers that mean "ask for the meeting password (again)". */
+const PASSWORD_CODES = new Set(['password_required', 'invalid_password', 'password_changed']);
+
 /** Joins (or resumes), then enters the room or the waiting room. */
 export async function joinMeeting(code: string, displayName: string, password?: string) {
   set({ error: null, stage: 'connecting' });
   try {
     const { participant } = await api.join(code, displayName, password);
-    set({ me: participant });
+    set({ me: participant, passwordPrompt: false });
+    void refreshMeeting(code); // a private meeting's title is shown only to members
     if (participant.status === 'waiting') set({ stage: 'waiting' });
     else await enterRoom(code);
   } catch (err) {
-    set({ stage: 'prejoin', error: errorMessage(err) });
+    const ask = err instanceof ApiError && PASSWORD_CODES.has(err.code);
+    set({ stage: 'prejoin', error: errorMessage(err), ...(ask && { passwordPrompt: true }) });
   }
+}
+
+async function refreshMeeting(code: string) {
+  const meeting = await api.getMeeting(code).catch(() => null);
+  if (meeting && currentCode === code) set({ meeting });
 }
 
 /** Claims a seat and obtains a short-lived LiveKit token. */

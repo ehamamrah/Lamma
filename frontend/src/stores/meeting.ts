@@ -29,6 +29,8 @@ export interface MeetingData {
   grant: TokenGrant | null;
   devices: DevicePrefs;
   error: string | null;
+  /** The server asked for the meeting password (again). */
+  passwordPrompt: boolean;
 }
 
 /** A partial update of the meeting state. */
@@ -41,6 +43,7 @@ interface MeetingState {
   grant: TokenGrant | null;
   devices: DevicePrefs;
   error: string | null;
+  passwordPrompt: boolean;
   set: (patch: MeetingPatch) => void;
   reset: () => void;
 }
@@ -52,6 +55,7 @@ const initial = {
   grant: null,
   devices: { audio: true, video: true },
   error: null,
+  passwordPrompt: false,
 };
 
 /**

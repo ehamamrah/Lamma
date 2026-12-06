@@ -3,8 +3,10 @@ import type {
   ChatMessage,
   CreateMeetingInput,
   MeetingInfo,
+  MeetingSettings,
   MuteSource,
   Participant,
+  SettingsPatch,
   TokenGrant,
 } from './types';
 
@@ -48,8 +50,8 @@ export const api = {
       request<void>('POST', `${m(code)}/participants/${id}/remove`),
     mute: (code: string, id: string, source: MuteSource) =>
       request<void>('POST', `${m(code)}/participants/${id}/mute`, { source }),
-    settings: (code: string, s: { locked?: boolean; waitingRoom?: boolean }) =>
-      request<{ locked: boolean; waitingRoom: boolean }>('PATCH', `${m(code)}/settings`, s),
+    settings: (code: string, s: SettingsPatch) =>
+      request<MeetingSettings>('PATCH', `${m(code)}/settings`, s),
     end: (code: string) => request<void>('POST', `${m(code)}/end`),
   },
 };

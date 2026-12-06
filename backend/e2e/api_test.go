@@ -127,6 +127,35 @@ func TestPasswordProtectedMeeting(t *testing.T) {
 	guest.expect(200, "POST", m+"/join", map[string]any{"displayName": "G"}) // session resume: no password
 }
 
+// Hosts change and remove the password mid-meeting (ADR-020).
+func TestHostChangesPassword(t *testing.T) {
+	host, guest, late := newClient(t), newClient(t), newClient(t)
+	created := host.expect(201, "POST", "/api/v1/meetings", map[string]any{
+		"displayName": "Host", "title": "Board review", "password": "first-password",
+	})
+	m := "/api/v1/meetings/" + created["meeting"].(map[string]any)["code"].(string)
+	if title := late.expect(200, "GET", m, nil)["title"]; title != "" {
+		t.Fatalf("private meeting title leaked to a visitor: %v", title)
+	}
+	guest.expect(200, "POST", m+"/join", map[string]any{"displayName": "G", "password": "first-password"})
+	guest.expect(204, "POST", m+"/leave", nil)
+
+	host.expect(400, "PATCH", m+"/settings", map[string]any{"password": "short"})
+	host.expect(400, "PATCH", m+"/settings", map[string]any{"password": ""})
+	guest.expect(403, "PATCH", m+"/settings", map[string]any{"password": "guest-takeover"})
+	s := host.expect(200, "PATCH", m+"/settings", map[string]any{"password": "second-password"})
+	if s["requiresPassword"] != true {
+		t.Fatalf("settings = %v", s)
+	}
+
+	late.expect(401, "POST", m+"/join", map[string]any{"displayName": "L", "password": "first-password"})
+	guest.expect(401, "POST", m+"/join", map[string]any{"displayName": "G"}) // left before the change: asked again
+	guest.expect(200, "POST", m+"/join", map[string]any{"displayName": "G", "password": "second-password"})
+
+	host.expect(200, "PATCH", m+"/settings", map[string]any{"password": nil})
+	late.expect(200, "POST", m+"/join", map[string]any{"displayName": "L"})
+}
+
 func TestCrossSiteRequestsRejected(t *testing.T) {
 	c := newClient(t)
 	req, _ := http.NewRequest("POST", c.base+"/api/v1/meetings", bytes.NewReader([]byte(`{"displayName":"x"}`)))

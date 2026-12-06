@@ -40,4 +40,17 @@ export interface CreateMeetingInput {
   expiresInMinutes?: number;
 }
 
+export interface MeetingSettings {
+  locked: boolean;
+  waitingRoom: boolean;
+  requiresPassword: boolean;
+}
+
+/** A settings change; `password: null` removes the password. */
+export interface SettingsPatch {
+  locked?: boolean;
+  waitingRoom?: boolean;
+  password?: string | null;
+}
+
 export type MuteSource = 'microphone' | 'camera' | 'screen_share';

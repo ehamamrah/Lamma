@@ -85,3 +85,24 @@ func TestShutdownIsIdempotent(t *testing.T) {
 		t.Fatal("Done must be closed after Shutdown")
 	}
 }
+
+// Review A4: after the subscription reconnects, every listener is told to
+// re-read its status instead of waiting for a decision that was lost.
+func TestRecheckReachesEveryListener(t *testing.T) {
+	h := newHub(t, Limits{PerIP: 5, Total: 10})
+	a, relA, _ := h.Register(uuid.New(), "ip1")
+	b, relB, _ := h.Register(uuid.New(), "ip2")
+	defer relA()
+	defer relB()
+	h.recheckAll()
+	for i, ch := range []<-chan access.Status{a, b} {
+		select {
+		case s := <-ch:
+			if s != statusRecheck {
+				t.Fatalf("listener %d got %q", i, s)
+			}
+		default:
+			t.Fatalf("listener %d got nothing", i)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package admission
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -58,10 +59,13 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		s.send("decision", string(current))
 		return
 	}
-	h.wait(r.Context(), s, decisions)
+	recheck := func(ctx context.Context) (access.Status, error) { return h.status.CurrentStatus(ctx, pr) }
+	h.wait(r.Context(), s, decisions, recheck)
 }
 
-func (h *Handler) wait(ctx context.Context, s *stream, decisions <-chan access.Status) {
+func (h *Handler) wait(ctx context.Context, s *stream, decisions <-chan access.Status,
+	recheck func(context.Context) (access.Status, error),
+) {
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
 	deadline := time.NewTimer(maxLifetime)
@@ -77,6 +81,11 @@ func (h *Handler) wait(ctx context.Context, s *stream, decisions <-chan access.S
 			s.send("shutdown", "reconnect")
 			return
 		case d := <-decisions:
+			if d == statusRecheck {
+				if d = rereadStatus(ctx, recheck); d == access.StatusWaiting {
+					continue
+				}
+			}
 			s.send("decision", string(d))
 			return
 		case <-ticker.C:
@@ -117,4 +126,15 @@ func (s *stream) write(payload string) bool {
 		return false
 	}
 	return s.rc.Flush() == nil
+}
+
+// rereadStatus returns the stored status, or waiting if it cannot be read
+// (the next heartbeat-lifetime reconnect or the client's polling covers it).
+func rereadStatus(ctx context.Context, read func(context.Context) (access.Status, error)) access.Status {
+	cur, err := read(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "admission recheck failed", slog.Any("error", err))
+		return access.StatusWaiting
+	}
+	return cur
 }

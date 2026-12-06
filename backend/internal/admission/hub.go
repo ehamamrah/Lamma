@@ -20,6 +20,11 @@ import (
 
 const channelPrefix = "admission:"
 
+// statusRecheck is never published: the hub sends it to every local listener
+// after the subscription reconnects, since decisions published while it was
+// down are lost; streams then re-read their status from the database.
+const statusRecheck access.Status = "recheck"
+
 // Limits bound concurrent streams (PLAN.md §10).
 type Limits struct {
 	PerIP int
@@ -114,11 +119,13 @@ func (h *Hub) Decided(ctx context.Context, status access.Status, ids ...uuid.UUI
 }
 
 // Run consumes the pattern subscription until ctx is cancelled. go-redis
-// reconnects the subscription automatically.
+// reconnects the subscription automatically; every confirmation after the
+// first means messages may have been missed, so listeners are told to recheck.
 func (h *Hub) Run(ctx context.Context) error {
 	ps := h.rdb.PSubscribe(ctx, channelPrefix+"*")
 	defer func() { _ = ps.Close() }()
-	msgs := ps.Channel()
+	msgs := ps.ChannelWithSubscriptions()
+	subscribed := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -127,8 +134,33 @@ func (h *Hub) Run(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
-			h.dispatch(m.Channel, access.Status(m.Payload))
+			switch m := m.(type) {
+			case *redis.Message:
+				h.dispatch(m.Channel, access.Status(m.Payload))
+			case *redis.Subscription:
+				if subscribed++; subscribed > 1 {
+					h.recheckAll()
+				}
+			}
 		}
+	}
+}
+
+// recheckAll asks every local listener to re-read its status.
+func (h *Hub) recheckAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, chans := range h.subs {
+		for ch := range chans {
+			offer(ch, statusRecheck)
+		}
+	}
+}
+
+func offer(ch chan access.Status, s access.Status) {
+	select {
+	case ch <- s:
+	default: // something is already pending for this listener
 	}
 }
 
@@ -140,9 +172,6 @@ func (h *Hub) dispatch(channel string, status access.Status) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch := range h.subs[id] {
-		select {
-		case ch <- status:
-		default: // a decision is already pending for this listener
-		}
+		offer(ch, status)
 	}
 }

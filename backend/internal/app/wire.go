@@ -25,6 +25,10 @@ type deps struct {
 	health  *health.Service
 }
 
+// requestDeadline bounds non-streaming API handlers below WriteTimeout (15s)
+// and nginx's proxy_read_timeout, so abandoned work is cancelled.
+const requestDeadline = 10 * time.Second
+
 func newServer(cfg config.Config, in *infra) *server {
 	d := deps{
 		cfg:     cfg,
@@ -73,6 +77,7 @@ func (d deps) router(rts routes) http.Handler {
 
 func (d deps) apiRoutes(r chi.Router, rts routes) {
 	r.Use(httpx.CORS(d.cfg.CORSOrigins), httpx.SameOrigin(publicOrigin(d.cfg.PublicBaseURL), d.cfg.CORSOrigins))
+	r.Use(httpx.Deadline(requestDeadline, "/admission/events"))
 	r.Use(d.limiter.Middleware(ratelimit.Policy{Name: "general", Rate: d.cfg.Limits.General}, ratelimit.ByIP))
 	for _, register := range rts.root {
 		register(r)

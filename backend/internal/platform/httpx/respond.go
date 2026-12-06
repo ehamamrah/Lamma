@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,7 +51,7 @@ func JSON(w http.ResponseWriter, status int, v any) {
 // and are logged with context; their details never reach the client.
 func Error(w http.ResponseWriter, r *http.Request, err error) {
 	appErr, ok := apperr.As(err)
-	if !ok && lockTimeout(err) {
+	if !ok && (lockTimeout(err) || errors.Is(err, context.DeadlineExceeded)) {
 		appErr, ok = apperr.ErrBusy.WithRetry(time.Second), true
 	}
 	if !ok {

@@ -122,3 +122,18 @@ func TestErrorMapsLockTimeoutToRetryableBusy(t *testing.T) {
 		t.Fatalf("status = %d, Retry-After = %q; want 503 and 1", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
+
+func TestDeadlineSetsContextDeadlineExceptStreams(t *testing.T) {
+	var has bool
+	h := Deadline(time.Second, "/events")(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, has = r.Context().Deadline()
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/x", nil))
+	if !has {
+		t.Fatal("expected deadline on normal route")
+	}
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/m/events", nil))
+	if has {
+		t.Fatal("stream route must not get a deadline")
+	}
+}

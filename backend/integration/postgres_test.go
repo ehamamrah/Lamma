@@ -58,8 +58,8 @@ func (signer) Sign(g participant.Grant) (string, time.Time, error) { return "t",
 
 type notifier struct{}
 
-func (notifier) Decided(context.Context, uuid.UUID, access.Status) {}
-func (notifier) Waiting(context.Context, uuid.UUID, uuid.UUID)     {}
+func (notifier) Decided(context.Context, access.Status, ...uuid.UUID) {}
+func (notifier) Waiting(context.Context, uuid.UUID, uuid.UUID)        {}
 
 type env struct {
 	tx       *postgres.TxManager
@@ -78,9 +78,7 @@ func newEnv(t *testing.T) env {
 	svc := participant.NewService(participant.Deps{
 		Store: ps, Meetings: msvc, Notifier: notifier{}, Tx: tx, Passwords: plainHasher{},
 		PasswordLimit: noLimit, PasswordNetLimit: noLimit,
-		PasswordFailures: participant.FailureBudget{
-			Record: func(context.Context, string) {}, Exceeded: func(context.Context, string) bool { return false },
-		},
+		PasswordFailures: func(context.Context, string) bool { return false },
 	})
 	seats := participant.NewSeats(participant.SeatDeps{
 		Store: ps, Meetings: msvc, Rooms: noopRooms{}, Signer: signer{}, Tx: tx, LeaseTTL: time.Minute,
@@ -287,7 +285,7 @@ func TestPasswordChangesAreAuditedAndReprompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	pw := "brand-new-password"
-	got, err := e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &pw})
+	got, err := e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &pw}, nil)
 	if err != nil || got.PasswordHash != "plain:"+pw || got.PasswordChangedAt.IsZero() {
 		t.Fatalf("set: %v / %+v", err, got)
 	}
@@ -300,7 +298,7 @@ func TestPasswordChangesAreAuditedAndReprompt(t *testing.T) {
 		t.Fatalf("returning guest with the new password: %v / %v", err, res.Participant.Status)
 	}
 	none := ""
-	if got, err = e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &none}); err != nil || got.RequiresPassword() {
+	if got, err = e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &none}, nil); err != nil || got.RequiresPassword() {
 		t.Fatalf("remove: %v / %+v", err, got)
 	}
 	var actions []string
@@ -344,14 +342,12 @@ func TestAttackFlagAndReverify(t *testing.T) {
 		t.Fatal("flag not visible under the entry lock")
 	}
 	pw := "rotated-password"
-	if _, err := e.svc.UpdateSettings(ctx, m.ID, away.ParticipantID, meeting.Settings{Password: &pw}); err != nil {
+	reverify := func(ctx context.Context) error { _, err := e.parts.RequireReverify(ctx, m.ID); return err }
+	if _, err := e.svc.UpdateSettings(ctx, m.ID, away.ParticipantID, meeting.Settings{Password: &pw}, reverify); err != nil {
 		t.Fatal(err)
 	}
 	if st := state(); st.UnderAttack || st.PasswordHash != "plain:"+pw {
 		t.Fatalf("after change: %+v", st)
-	}
-	if err := e.parts.RequireReverify(ctx, m.ID); err != nil {
-		t.Fatal(err)
 	}
 	_, err := e.parts.Join(ctx, participant.JoinInput{Code: m.Code, Session: &away, Origin: []byte{6}})
 	if ae, _ := apperr.As(err); ae == nil || ae.Code != "password_required" {

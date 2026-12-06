@@ -56,6 +56,8 @@ type Limits struct {
 	Token, Chat, ChatMeeting, Moderation                   Rate
 	// Password brute-force controls (SP9-1, ADR-020).
 	PasswordNet, PasswordFailures, PasswordChange Rate
+	// Meeting creation per network (IPv4 address or IPv6 /48).
+	CreateNet Rate
 }
 
 // Breaker holds circuit-breaker settings shared by the LiveKit breakers.
@@ -137,8 +139,10 @@ func loadMeeting(r *reader) Meeting {
 
 func loadLimits(r *reader) Limits {
 	return Limits{
-		General:     r.rate("RATE_LIMIT_GENERAL", "120/m"),
-		Create:      r.rate("RATE_LIMIT_CREATE", "10/h"),
+		General: r.rate("RATE_LIMIT_GENERAL", "120/m"),
+		Create:  r.rate("RATE_LIMIT_CREATE", "10/h"),
+		// /64 rotation inside one /48 must not multiply the create budget.
+		CreateNet:   r.rate("RATE_LIMIT_CREATE_NET", "30/h"),
 		Lookup:      r.rate("RATE_LIMIT_LOOKUP", "30/m"),
 		JoinIP:      r.rate("RATE_LIMIT_JOIN_IP", "10/m"),
 		JoinMeeting: r.rate("RATE_LIMIT_JOIN_MEETING", "5/m"),

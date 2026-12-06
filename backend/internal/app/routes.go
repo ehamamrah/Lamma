@@ -11,6 +11,7 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/meeting"
 	"github.com/ehamamrah/lamma/backend/internal/moderation"
 	"github.com/ehamamrah/lamma/backend/internal/participant"
+	"github.com/ehamamrah/lamma/backend/internal/platform/clientip"
 	"github.com/ehamamrah/lamma/backend/internal/platform/config"
 	"github.com/ehamamrah/lamma/backend/internal/platform/ratelimit"
 	"github.com/ehamamrah/lamma/backend/internal/realtime"
@@ -18,7 +19,7 @@ import (
 
 // policySet names every rate-limit policy (PLAN.md §10), grouped by concern.
 type policySet struct {
-	create, lookup, joinIP, joinMeeting, token, chat, chatMeeting, moderation ratelimit.Policy
+	create, createNet, lookup, joinIP, joinMeeting, token, chat, chatMeeting, moderation ratelimit.Policy
 	// Meeting passwords (ADR-020): all fail-closed.
 	password         ratelimit.Policy // per address and meeting
 	passwordNet      ratelimit.Policy // per network (IPv6 /48), all meetings
@@ -32,7 +33,7 @@ func (c *container) policies() policySet {
 		return ratelimit.Policy{Name: name, Rate: r, FailClosed: failClosed}
 	}
 	return policySet{
-		create: p("create", l.Create, true), lookup: p("lookup", l.Lookup, false),
+		create: p("create", l.Create, true), createNet: p("create_net", l.CreateNet, true), lookup: p("lookup", l.Lookup, false),
 		joinIP: p("join_ip", l.JoinIP, false), joinMeeting: p("join_meeting", l.JoinMeeting, false),
 		password: p("password", l.Password, true), token: p("token", l.Token, false),
 		chat: p("chat", l.Chat, false), chatMeeting: p("chat_meeting", l.ChatMeeting, false),
@@ -54,6 +55,20 @@ func bySession(r *http.Request) string {
 	return ratelimit.ByIP(r)
 }
 
+// byNet keys on the client's network (IPv6 /48) for budgets that address
+// rotation within one allocation would otherwise multiply.
+func byNet(r *http.Request) string { return clientip.NetKey(clientip.FromContext(r.Context())) }
+
+// chain applies middlewares outermost first.
+func chain(mws ...Middleware) Middleware {
+	return func(h http.Handler) http.Handler {
+		for i := len(mws) - 1; i >= 0; i-- {
+			h = mws[i](h)
+		}
+		return h
+	}
+}
+
 // sessionlessMeetingIP keys on meeting+IP for callers without a session, so
 // neither a few abusive IPs nor others' joins can block a meeting's guests,
 // and session holders resuming are never limited (review SP4-4).
@@ -68,7 +83,7 @@ func (c *container) routes() routes {
 	pol := c.policies()
 	meetingH := meeting.NewHandler(c.meetings, meeting.HandlerConfig{
 		Cookies: c.cookies, PublicBaseURL: c.cfg.PublicBaseURL, OriginHashKey: c.cfg.OriginHashKey,
-		CreateLimit: c.limit(pol.create, ratelimit.ByIP), LookupLimit: c.limit(pol.lookup, ratelimit.ByIP),
+		CreateLimit: chain(c.limit(pol.create, ratelimit.ByIP), c.limit(pol.createNet, byNet)), LookupLimit: c.limit(pol.lookup, ratelimit.ByIP),
 	})
 	partH := participant.NewHandler(c.parts, c.seats, participant.HandlerConfig{
 		Cookies: c.cookies, OriginHashKey: c.cfg.OriginHashKey, LiveKitURL: c.cfg.LiveKit.PublicURL,

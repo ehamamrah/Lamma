@@ -229,3 +229,43 @@ Re-verification: **PASS WITH CHANGES** — SP4-1 confirmed fixed live; one new M
 | Bug | — | Mic and camera buttons in the control bar had no accessible name | Labelled "Microphone" and "Camera" |
 | CI | — | On the slow CI runner (no GPU) the first effects test froze the page: MediaPipe on the main thread plus full-size canvas blur blocked it for over a minute. Reproduced locally with 6× CPU throttling | Inference moved to a module Web Worker (shared by preview and room); blur done at quarter size; frame budget limits compositing to a third of the main thread. Under 6× throttling, clicks respond in under 150 ms (one took 8 s) and the main thread is about two-thirds idle |
 | CI | — | Model loads failed permanently on one network error | Two retries (2 s, 8 s); `/vision/` connection cap raised to 8; CI uploads Playwright traces on failure |
+
+## Phase 9 — Performance, lock contention, edge security, private meetings
+
+Two rounds. Round 1 reviewed the system and the feature design, then each
+reviewer answered the other's findings before any code was written. Round 2
+reviewed the implementation.
+
+- Round 1: security-performance-reviewer **FAIL** (1 High), backend-architect **APPROVE WITH CHANGES** (1 High).
+- Round 2: security-performance-reviewer **FAIL** (1 High: SP10-1), backend-architect **APPROVE WITH CHANGES**. All round 2 items below are fixed.
+
+| # | Sev | Finding | Resolution |
+| --- | --- | --- | --- |
+| BA9-1 | **High** | Every token request locked the meeting row `FOR UPDATE`, serialising a meeting's joins and tokens | No meeting lock on the token path: per-(meeting, origin) advisory lock, only for guests not yet in the room; room bookkeeping writes only on the first token. Integration test fails if a meeting lock comes back |
+| BA9-2 | Med | Joins locked the meeting `FOR UPDATE` | `FOR SHARE`; the per-origin waiting cap uses the origin advisory lock (BA10-3) |
+| BA9-3 | Med | No `lock_timeout`: waiters held pool connections for up to 5s | `lock_timeout=1s`, SQLSTATE 55P03 → 503 with `Retry-After` |
+| BA9-4 | Med | About 10 round trips per token request | Duplicate meeting read dropped; early return for guests in the room |
+| BA9-5 | Med | Per-origin count scanned every admitted guest | Partial index, built `CONCURRENTLY` (000003) |
+| BA9-6/7/9 | Low | N+1 ghost clearing; purge without `SKIP LOCKED`; `/me` re-read the row | One statement; `LIMIT 100 … SKIP LOCKED`; `/me` built from the session |
+| BA9-8 | Low | Deny-all publishes one Redis message per guest | **Deferred**: rare host action |
+| SP9-1 | **High** | Distributed password brute force (IPv6 /64 rotation) | Per-network (/48) budget, per-meeting wrong-password budget that holds even correct passwords in the waiting room, 10-character minimum. A blocklist was rejected as maintenance-heavy |
+| SP9-2 | Med | Traces exported meeting codes and raw IPs; clients could force sampling | Span redactor, no inbound propagation, ratio sampler, TLS export in production |
+| SP9-3 | Med | argon2 gate sized by host CPUs; no container memory limit | `GOMAXPROCS`, `mem_limit`/`pids_limit`, own budget for host password changes |
+| SP9-4 | Med | Correct passwords spend the NAT's budget | **Partly accepted**: no refund (`redis_rate` has none); budget raised to 10/15m |
+| SP9-5 | Med | No per-address connection limit at the edge | `limit_conn`, `limit_req`, `keepalive_timeout 15s`, sized for office NATs |
+| SP9-6 | Med | Internet-facing services shared a network with Postgres and Redis | `data` network (internal in production); Redis ACL user without `@dangerous` |
+| SP9-7 | Low | A full fallback map reset every client's bucket | Overflow bucket per policy; map dropped when Redis is back |
+| SP9-9 | Low | TLS defaults | AEAD-only suites, no session tickets, HSTS on the RTC host. No OCSP stapling (public CAs dropped OCSP) |
+| SP9-11/12/13 | Low | Unbounded and unnormalised join password; private titles public; DB errors treated as anonymous | Length check before any budget, NFC; title hidden without a session; 503 |
+| SP9-8/10 | Low | Limiter keys share Redis eviction; sequential limiter round trips | **Deferred** |
+| SP9-U1 | Med | IPv6 behind Docker's userland proxy may share one key | **Documented** in operations.md (needs a host check) |
+| SP10-1 | **High** | The under-attack escalation decayed with the GCRA two minutes after the last wrong guess | Flag stored in Postgres (`password_attacked_at`) until the next password change; host sees a warning |
+| SP10-2 | Med | A password change revoked nothing for guests with a closed tab | New password moves guests not connected (admitted or waiting) to `left`; waiting screens are told |
+| SP10-3 | Med | Spending the budget plus waiting caps locked out NATs | Verified waiters get 20 places per origin |
+| SP10-5 | Low | `now()` stamped the change before the row lock | `clock_timestamp()` |
+| SP10-6/7 | Low | SSE location had no `limit_req`; IPv6 keyed by /128 at the edge; metrics reachable from the edge | SSE limit; /64 keys via `map`; metrics bound to the data network |
+| BA10-1 | Med | New `FOR SHARE` readers can overtake a queued host UPDATE | Host writes take `lock_timeout=5s`; PLAN wording fixed |
+| BA10-2 | Med | Participant SQL read meetings' password columns | `LockForEntry` and `MarkPasswordAttacked` owned by the meeting module |
+| BA10-4..7 | Low | INVALID-index recovery; typo spent the change budget; long functions; `ALL(NULL)` | Recovery documented; validate before charging; helpers; `coalesce` |
+| BA10-8 | Info | Guests who first entered before a change are asked on every return | **Accepted** and stated in ADR-020 |
+| CI | — | `funlen` on `postgres.Connect`; stale sqlc comment | Session settings split out; code regenerated; lint run locally with the CI-pinned version before pushing |

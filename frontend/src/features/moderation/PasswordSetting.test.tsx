@@ -21,6 +21,11 @@ describe('PasswordSetting', () => {
     expect(update).toHaveBeenCalledWith({ password: null });
   });
 
+  it('warns the host while the meeting is under attack', () => {
+    render(<PasswordSetting requiresPassword underAttack update={vi.fn()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/wrong passwords/i);
+  });
+
   it('keeps the form open when the server rejects the change', async () => {
     const update = vi.fn().mockResolvedValue(false);
     render(<PasswordSetting requiresPassword update={update} />);

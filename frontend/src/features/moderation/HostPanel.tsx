@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { errorMessage } from '@/shared/api/client';
 import { api } from '@/shared/api/meetings';
@@ -40,6 +40,15 @@ export function HostPanel({ code, waiting: { waiting, refresh }, onClose }: Prop
     }
   }
 
+  // Attack status reaches the host with the meeting info; refresh it as the
+  // waiting list changes (held-back joiners show up there).
+  useEffect(() => {
+    void api
+      .getMeeting(code)
+      .then((m) => set({ meeting: { ...useMeetingStore.getState().meeting, ...m } }))
+      .catch(() => undefined);
+  }, [code, waiting.length, set]);
+
   async function onEnd() {
     if (confirm('End the meeting for everyone?')) setError(await endMeeting(code));
   }
@@ -63,6 +72,7 @@ export function HostPanel({ code, waiting: { waiting, refresh }, onClose }: Prop
         />
         <PasswordSetting
           requiresPassword={meeting?.requiresPassword ?? false}
+          underAttack={meeting?.passwordUnderAttack ?? false}
           update={updateSettings}
         />
         <WaitingSection code={code} waiting={waiting} run={run} />

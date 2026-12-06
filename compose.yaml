@@ -14,7 +14,9 @@ x-api-env: &api-env
   APP_ENV: ${APP_ENV:-development}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   HTTP_ADDR: ":8000"
-  METRICS_ADDR: ":9090"
+  # Metrics are unauthenticated: listen on the data network only, never the
+  # edge network Nginx and LiveKit share (review SP10-7).
+  METRICS_ADDR: "172.30.1.20:9090"
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
   DATABASE_URL: postgres://lamma_app:${POSTGRES_APP_PASSWORD:-lamma-dev-only-app}@postgres:5432/lamma?sslmode=disable
   DATABASE_MIGRATE_URL: postgres://lamma:${POSTGRES_PASSWORD:-lamma-dev-only-owner}@postgres:5432/lamma?sslmode=disable
@@ -167,7 +169,10 @@ services:
       livekit: { condition: service_healthy }
     # The only service on both networks: LiveKit and Nginx (internet-facing)
     # cannot reach Postgres or Redis.
-    networks: [lamma, data]
+    networks:
+      lamma: {}
+      data:
+        ipv4_address: 172.30.1.20
 
   web:
     image: lamma/web:${IMAGE_TAG:-dev}

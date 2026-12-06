@@ -1,11 +1,13 @@
 import { Lock, LockOpen } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import type { SettingsPatch } from '@/shared/api/types';
+import { Alert } from '@/shared/ui/alert';
 import { Button } from '@/shared/ui/button';
 import { PASSWORD_MAX, PASSWORD_MIN, PasswordInput } from '@/shared/ui/password-input';
 
 interface Props {
   requiresPassword: boolean;
+  underAttack?: boolean;
   /** Applies the change; resolves true on success. */
   update: (patch: SettingsPatch) => Promise<boolean>;
 }
@@ -14,7 +16,7 @@ interface Props {
  * Set, change or remove the meeting password. Changing it never removes
  * anyone already admitted; guests who left are asked for the new one.
  */
-export function PasswordSetting({ requiresPassword, update }: Props) {
+export function PasswordSetting({ requiresPassword, underAttack = false, update }: Props) {
   const [editing, setEditing] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,6 +38,12 @@ export function PasswordSetting({ requiresPassword, update }: Props) {
 
   return (
     <section className="flex flex-col gap-2" aria-label="Meeting password">
+      {underAttack && requiresPassword && (
+        <Alert>
+          Many wrong passwords were tried. New joiners now wait for you to let them in, even with
+          the right password. Change the password to reset this.
+        </Alert>
+      )}
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           {requiresPassword ? (
@@ -52,29 +60,13 @@ export function PasswordSetting({ requiresPassword, update }: Props) {
         )}
       </div>
       {editing && (
-        <form className="flex flex-col gap-2" onSubmit={onSubmit}>
-          <PasswordInput
-            aria-label="New meeting password"
-            required
-            minLength={PASSWORD_MIN}
-            maxLength={PASSWORD_MAX}
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            {PASSWORD_MIN}–{PASSWORD_MAX} characters. People already in the meeting stay; share the
-            new password separately from the link.
-          </p>
-          <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={busy}>
-              Save
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+        <NewPasswordForm
+          value={password}
+          busy={busy}
+          onChange={setPassword}
+          onSubmit={onSubmit}
+          onCancel={() => setEditing(false)}
+        />
       )}
       {requiresPassword && !editing && (
         <Button
@@ -91,5 +83,39 @@ export function PasswordSetting({ requiresPassword, update }: Props) {
         </Button>
       )}
     </section>
+  );
+}
+
+function NewPasswordForm(props: {
+  value: string;
+  busy: boolean;
+  onChange: (v: string) => void;
+  onSubmit: (e: FormEvent) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <form className="flex flex-col gap-2" onSubmit={props.onSubmit}>
+      <PasswordInput
+        aria-label="New meeting password"
+        required
+        minLength={PASSWORD_MIN}
+        maxLength={PASSWORD_MAX}
+        autoComplete="new-password"
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+      <p className="text-xs text-muted-foreground">
+        {PASSWORD_MIN}–{PASSWORD_MAX} characters. People connected now stay; anyone else needs the
+        new password. Share it separately from the link.
+      </p>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={props.busy}>
+          Save
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

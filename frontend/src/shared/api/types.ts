@@ -9,6 +9,8 @@ export interface MeetingInfo {
   waitingRoom: boolean;
   locked: boolean;
   expiresAt: string;
+  /** Host only: many wrong passwords; joiners wait until the password changes. */
+  passwordUnderAttack?: boolean;
 }
 
 export interface Participant {
@@ -44,6 +46,7 @@ export interface MeetingSettings {
   locked: boolean;
   waitingRoom: boolean;
   requiresPassword: boolean;
+  passwordUnderAttack: boolean;
 }
 
 /** A settings change; `password: null` removes the password. */

@@ -76,15 +76,17 @@ Accepted risks:
     unit (IPv4 address or IPv6 /48, across meetings) before argon2 runs.
     Oversized input is rejected before any budget or hashing.
   - Wrong passwords also count against a per-meeting budget. Once it is
-    spent, a correct password goes to the waiting room instead of the
-    meeting and the host is notified. There is no lockout, so outsiders
-    cannot keep real guests out, but a guessed password admits no one.
+    spent, the meeting is flagged in Postgres (it does not decay) until the
+    host changes the password: correct passwords then go to the waiting room
+    instead of the meeting, and the host sees a warning. There is no lockout,
+    so outsiders cannot keep real guests out (verified waiters get 20 places
+    per origin), but a guessed password admits no one.
   - Hosts can set, change or remove the password. Changes have their own
     fail-closed budget per session and per address, are audited
     (`password_set` / `password_cleared`, never the value) and do not remove
-    anyone admitted. A join in flight during a change fails with
-    `password_changed`; guests who left before the change must give the new
-    password to return.
+    anyone connected. Guests not connected at that moment (closed tab, or
+    waiting) are moved to `left` and need the new password; a join in flight
+    during a change fails with `password_changed`.
   - The title of a private meeting is hidden from callers without a session.
     Passwords never appear in invite links, URLs or browser storage.
 - **Rate limits:** distributed limits (Redis GCRA) per IP (IPv6 grouped by

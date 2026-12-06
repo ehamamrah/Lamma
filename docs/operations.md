@@ -8,7 +8,7 @@
 | `redis` | redis:8-alpine | No persistence. Holds rate limits, chat history and pub/sub only. The `default` user is off; the app user `lamma` cannot run `@dangerous` commands (`CONFIG`, `FLUSHALL`, `KEYS`, `DEBUG`) |
 | `migrate` | `lamma/api` | One-shot `api migrate up`, run before the API starts |
 | `livekit` | livekit-server v1.13.11 | SFU plus TURN. Rooms are never auto-created |
-| `api` | `lamma/api` (distroless, non-root, read-only) | `:8000` HTTP and `:9090` metrics, both internal only |
+| `api` | `lamma/api` (distroless, non-root, read-only) | `:8000` HTTP (edge and data networks); metrics on `172.30.1.20:9090`, the data network only |
 | `web` | `lamma/web` (unprivileged Nginx, read-only) | Serves the SPA, proxies `/api`, sets security headers. Fixed IP `172.30.0.10` |
 
 Two networks keep internet-facing services away from the data stores:
@@ -155,3 +155,14 @@ Defaults are in [.env.example](../.env.example) and
 - **Health:** `/health/live` (process only) and `/health/ready` (fails only
   on Postgres or while draining; Redis and LiveKit status is reported in the
   body).
+
+## Migration notes
+
+- **000003** builds an index with `CREATE INDEX CONCURRENTLY`, which cannot
+  run in a transaction. If it fails partway it leaves an INVALID index and
+  the migration marked dirty. Recover with
+  `DROP INDEX CONCURRENTLY IF EXISTS participants_admitted_origin;` and
+  `UPDATE schema_migrations SET version = 2, dirty = false;` (as the owner),
+  then run `api migrate up` again.
+- **000004/000005** add a CHECK constraint `NOT VALID` and validate it in a
+  separate step, so the audit table is never scanned under an exclusive lock.

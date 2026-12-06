@@ -23,6 +23,10 @@ func Connect(url string, latency *prometheus.HistogramVec, errs prometheus.Count
 	opts.DialTimeout = 2 * time.Second
 	opts.ReadTimeout = 500 * time.Millisecond
 	opts.WriteTimeout = 500 * time.Millisecond
+	// Honour caller deadlines on socket reads/writes so per-call budgets
+	// (e.g. the limiter's 150ms) actually bound the wait.
+	opts.ContextTimeoutEnabled = true
+	opts.MaxRetries = 1
 	opts.PoolSize = 50
 	opts.MinIdleConns = 2
 	client := redis.NewClient(opts)

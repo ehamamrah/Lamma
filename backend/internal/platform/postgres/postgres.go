@@ -19,6 +19,8 @@ func Connect(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, erro
 	cfg.MaxConns = int32(maxConns) //nolint:gosec // small validated pool size
 	cfg.MinConns = 2
 	cfg.MaxConnLifetime = 30 * time.Minute
+	// Spread expiry so a startup burst does not reconnect all at once.
+	cfg.MaxConnLifetimeJitter = 5 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.HealthCheckPeriod = time.Minute
 	setSessionParams(cfg.ConnConfig.RuntimeParams)

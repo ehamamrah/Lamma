@@ -71,7 +71,7 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       75 * time.Second, // outlive nginx upstream keepalive (60s)
 		MaxHeaderBytes:    16 << 10,
 	}
 }

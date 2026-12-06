@@ -54,6 +54,13 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, err)
 		return
 	}
+	h.stream(w, r, pr, current, decisions)
+}
+
+// stream sends the current status, or waits for a decision if still waiting.
+func (h *Handler) stream(w http.ResponseWriter, r *http.Request, pr access.Principal,
+	current access.Status, decisions <-chan access.Status,
+) {
 	s := newStream(w)
 	if current != access.StatusWaiting {
 		s.send("decision", string(current))

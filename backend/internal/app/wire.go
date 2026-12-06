@@ -77,7 +77,7 @@ func (d deps) router(rts routes) http.Handler {
 
 func (d deps) apiRoutes(r chi.Router, rts routes) {
 	r.Use(httpx.CORS(d.cfg.CORSOrigins), httpx.SameOrigin(publicOrigin(d.cfg.PublicBaseURL), d.cfg.CORSOrigins))
-	r.Use(httpx.Deadline(requestDeadline, "/admission/events"))
+	r.Use(deadline(requestDeadline, "/admission/events"))
 	// A coarse per-address ceiling runs before the session lookup, so forged
 	// cookies cannot buy free DB queries; the 120/min budget then applies per
 	// session, so people sharing one NAT do not share it (review A5).

@@ -3,7 +3,6 @@
 package httpx
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,7 +50,7 @@ func JSON(w http.ResponseWriter, status int, v any) {
 // and are logged with context; their details never reach the client.
 func Error(w http.ResponseWriter, r *http.Request, err error) {
 	appErr, ok := apperr.As(err)
-	if !ok && (lockTimeout(err) || errors.Is(err, context.DeadlineExceeded)) {
+	if !ok && (lockTimeout(err) || timedOut(err)) {
 		appErr, ok = apperr.ErrBusy.WithRetry(time.Second), true
 	}
 	if !ok {
@@ -67,6 +66,13 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 	}
 	writeProblem(w, status, appErr)
+}
+
+// timedOut reports a deadline overrun (the request deadline, or a driver or
+// network timeout): retryable, so it maps to 503 rather than 500.
+func timedOut(err error) bool {
+	var t interface{ Timeout() bool }
+	return errors.As(err, &t) && t.Timeout()
 }
 
 // lockTimeout reports a Postgres lock_timeout (SQLSTATE 55P03): a hot row,

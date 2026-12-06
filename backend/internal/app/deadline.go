@@ -1,4 +1,4 @@
-package httpx
+package app
 
 import (
 	"context"
@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// Deadline cancels a request's context after d, so a handler waiting on a
+// deadline cancels a request's context after d, so a handler waiting on a
 // saturated pool gives up instead of working after the client has gone.
 // Paths ending in any of streamSuffixes (long-lived SSE) are exempt.
-func Deadline(d time.Duration, streamSuffixes ...string) func(http.Handler) http.Handler {
+func deadline(d time.Duration, streamSuffixes ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isStream(r.URL.Path, streamSuffixes) {

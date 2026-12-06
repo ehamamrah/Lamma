@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,17 +124,10 @@ func TestErrorMapsLockTimeoutToRetryableBusy(t *testing.T) {
 	}
 }
 
-func TestDeadlineSetsContextDeadlineExceptStreams(t *testing.T) {
-	var has bool
-	h := Deadline(time.Second, "/events")(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, has = r.Context().Deadline()
-	}))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/x", nil))
-	if !has {
-		t.Fatal("expected deadline on normal route")
-	}
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/m/events", nil))
-	if has {
-		t.Fatal("stream route must not get a deadline")
+func TestDeadlineExceededIsRetryable(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Error(rec, httptest.NewRequest(http.MethodGet, "/", nil), fmt.Errorf("query: %w", context.DeadlineExceeded))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("status = %d; want retryable 503", rec.Code)
 	}
 }

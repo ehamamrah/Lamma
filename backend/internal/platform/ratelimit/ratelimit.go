@@ -180,11 +180,11 @@ func (l *Limiter) For(p Policy) Check {
 type Outcome int
 
 const (
-	// Unknown: Redis could not answer. Callers must not escalate on it.
+	// Unknown means Redis could not answer; callers must not escalate on it.
 	Unknown Outcome = iota
-	// Within: the budget still has room.
+	// Within means the budget still has room.
 	Within
-	// Spent: the budget is used up; the next event would not fit.
+	// Spent means the budget is used up; the next event would not fit.
 	Spent
 )
 

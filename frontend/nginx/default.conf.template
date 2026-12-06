@@ -5,6 +5,7 @@ upstream lamma_api {
 
 server {
   listen 8080;
+  limit_conn addr_conn 128;
   root /usr/share/nginx/html;
   include /tmp/nginx/security-headers.inc;
 

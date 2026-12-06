@@ -5,11 +5,23 @@
 | Service | Image | Notes |
 | --- | --- | --- |
 | `postgres` | postgres:17-alpine (pinned by digest) | Persistent `pgdata` volume. The owner role runs migrations; `lamma_app` has data access only |
-| `redis` | redis:8-alpine | No persistence. Holds rate limits, chat history and pub/sub only |
+| `redis` | redis:8-alpine | No persistence. Holds rate limits, chat history and pub/sub only. The `default` user is off; the app user `lamma` cannot run `@dangerous` commands (`CONFIG`, `FLUSHALL`, `KEYS`, `DEBUG`) |
 | `migrate` | `lamma/api` | One-shot `api migrate up`, run before the API starts |
 | `livekit` | livekit-server v1.13.11 | SFU plus TURN. Rooms are never auto-created |
 | `api` | `lamma/api` (distroless, non-root, read-only) | `:8000` HTTP and `:9090` metrics, both internal only |
 | `web` | `lamma/web` (unprivileged Nginx, read-only) | Serves the SPA, proxies `/api`, sets security headers. Fixed IP `172.30.0.10` |
+
+Two networks keep internet-facing services away from the data stores:
+
+| Network | Members | Notes |
+| --- | --- | --- |
+| `lamma` (edge, `172.30.0.0/24`) | web, livekit, api | Nginx and LiveKit cannot reach Postgres or Redis |
+| `data` (`172.30.1.0/24`) | api, migrate, postgres, redis | `internal: true` in production (no route out). Dev keeps egress so test containers (`--network lamma_data`) can fetch Go modules |
+
+Nginx also caps each client address at 128 app connections (64 on the RTC
+host) and 20 API requests per second (burst 80), with `keepalive_timeout 15s`.
+These are deliberately loose because an office NAT shares one address; the
+API's own per-address limits are the fine-grained ones.
 
 Start order is enforced by health checks:
 postgres → migrate → redis and livekit → api → web.

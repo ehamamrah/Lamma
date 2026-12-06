@@ -19,7 +19,7 @@ x-api-env: &api-env
   DATABASE_URL: postgres://lamma_app:${POSTGRES_APP_PASSWORD:-lamma-dev-only-app}@postgres:5432/lamma?sslmode=disable
   DATABASE_MIGRATE_URL: postgres://lamma:${POSTGRES_PASSWORD:-lamma-dev-only-owner}@postgres:5432/lamma?sslmode=disable
   DB_MAX_CONNS: ${DB_MAX_CONNS:-20}
-  REDIS_URL: redis://:${REDIS_PASSWORD:-lamma-dev-only-redis}@redis:6379/0
+  REDIS_URL: redis://lamma:${REDIS_PASSWORD:-lamma-dev-only-redis}@redis:6379/0
   LIVEKIT_URL: http://livekit:7880
   LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-lammadevkey}
@@ -53,7 +53,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [lamma]
+    networks: [data]
 
   redis:
     image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
@@ -62,19 +62,21 @@ services:
     read_only: true
     tmpfs: ["/tmp", "/data"]
     # The password is written to a tmpfs config file so it never appears in argv.
+    # The app user cannot run admin commands (CONFIG, FLUSHALL, KEYS, DEBUG…);
+    # the default user is disabled.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        printf 'requirepass %s\nsave ""\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy volatile-lru\n'
+        printf 'user default off\nuser lamma on >%s ~* &* +@all -@dangerous\nsave ""\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy volatile-lru\n'
         "$$REDIS_PASSWORD" > /tmp/redis.conf && exec redis-server /tmp/redis.conf
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli --user lamma -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-lamma-dev-only-redis}
-    networks: [lamma]
+    networks: [data]
 
   migrate:
     image: lamma/api:${IMAGE_TAG:-dev}
@@ -86,7 +88,7 @@ services:
     environment: *api-env
     depends_on:
       postgres: { condition: service_healthy }
-    networks: [lamma]
+    networks: [data]
 
   livekit:
     image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
@@ -120,6 +122,7 @@ services:
           # network so TURN can never be used to reach Postgres/Redis/API.
           deny_peer_cidrs:
             - 172.30.0.0/24
+            - 172.30.1.0/24
             - 10.0.0.0/8
             - 172.16.0.0/12
             - 192.168.0.0/16
@@ -148,6 +151,9 @@ services:
     read_only: true
     environment: *api-env
     expose: ["8000", "9090"]
+    # argon2 hashing is memory-hungry: bound it per container (SP9-3).
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    pids_limit: 256
     stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "/api", "healthcheck"]
@@ -159,7 +165,9 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       livekit: { condition: service_healthy }
-    networks: [lamma]
+    # The only service on both networks: LiveKit and Nginx (internet-facing)
+    # cannot reach Postgres or Redis.
+    networks: [lamma, data]
 
   web:
     image: lamma/web:${IMAGE_TAG:-dev}
@@ -183,10 +191,18 @@ services:
         ipv4_address: 172.30.0.10
 
 networks:
+  # Edge: Nginx, LiveKit and the API.
   lamma:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+  # Data: the API, migrations, Postgres and Redis only. Production also marks
+  # it internal (no route out); dev keeps egress so test containers can fetch
+  # Go modules.
+  data:
+    ipam:
+      config:
+        - subnet: 172.30.1.0/24
 
 volumes:
   pgdata:

@@ -8,7 +8,7 @@ x-required: &prod-env
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
   DATABASE_URL: postgres://lamma_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/lamma?sslmode=disable
   DATABASE_MIGRATE_URL: postgres://lamma:${POSTGRES_PASSWORD:?}@postgres:5432/lamma?sslmode=disable
-  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+  REDIS_URL: redis://lamma:${REDIS_PASSWORD:?}@redis:6379/0
   LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:?e.g. wss://rtc.example.com}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?}
@@ -56,3 +56,7 @@ services:
     volumes:
       - ./deploy/nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ${TLS_CERT_DIR:?}:/etc/lamma/tls:ro
+
+networks:
+  data:
+    internal: true

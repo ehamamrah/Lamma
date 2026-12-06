@@ -5,6 +5,17 @@ upstream lamma_rtc { server livekit:7880; }
 
 map $http_upgrade $connection_upgrade { default upgrade; "" close; }
 
+# TLS (SP9-9): AEAD-only suites for TLS 1.2 (1.3 suites are all AEAD), no
+# session tickets (their keys would break forward secrecy until restart).
+# No OCSP stapling: public CAs such as Let's Encrypt no longer run OCSP.
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+ssl_prefer_server_ciphers off;
+ssl_ecdh_curve X25519:prime256v1:secp384r1;
+ssl_session_cache shared:TLS:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
 # Recover the real client address from the load balancer (PLAN §15).
 set_real_ip_from ${LB_CIDR};
 real_ip_header X-Forwarded-For;
@@ -22,7 +33,7 @@ server {
   server_name ${APP_DOMAIN};
   ssl_certificate /etc/lamma/tls/app.crt;
   ssl_certificate_key /etc/lamma/tls/app.key;
-  ssl_protocols TLSv1.2 TLSv1.3;
+  limit_conn addr_conn 128;
   root /usr/share/nginx/html;
   include /tmp/nginx/security-headers.inc;
   add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
@@ -33,7 +44,12 @@ server {
     proxy_read_timeout 60s;
     proxy_pass http://lamma_api;
   }
-  location /api/ { include /etc/nginx/proxy-api.inc; proxy_read_timeout 20s; proxy_pass http://lamma_api; }
+  location /api/ {
+    include /etc/nginx/proxy-api.inc;
+    limit_req zone=api_req burst=80 nodelay;
+    proxy_read_timeout 20s;
+    proxy_pass http://lamma_api;
+  }
   location /internal/ { return 404; }
   location = /metrics { return 404; }
   location /assets/ {
@@ -64,7 +80,9 @@ server {
   server_name ${RTC_DOMAIN};
   ssl_certificate /etc/lamma/tls/rtc.crt;
   ssl_certificate_key /etc/lamma/tls/rtc.key;
-  ssl_protocols TLSv1.2 TLSv1.3;
+  # One signaling WebSocket per participant tab; sized for office NATs.
+  limit_conn addr_conn 64;
+  add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
 
   location / {
     proxy_http_version 1.1;

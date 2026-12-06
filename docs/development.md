@@ -17,7 +17,7 @@ Integration and API end-to-end tests run against the Docker stack:
 
 ```sh
 docker compose up -d --build
-GO_DOCKER_ARGS="--network lamma_lamma -e LAMMA_API=http://api:8000 \
+GO_DOCKER_ARGS="--network lamma_data -e LAMMA_API=http://api:8000 \
   -e LAMMA_TEST_DATABASE_URL=postgres://lamma_app:lamma-dev-only-app@postgres:5432/lamma?sslmode=disable" \
   scripts/go.sh go test -race -tags=integration,e2e ./integration/... ./e2e/...
 ```

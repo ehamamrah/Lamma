@@ -78,7 +78,7 @@ jobs:
       - name: Postgres integration & API e2e tests
         working-directory: backend
         run: |
-          docker run --rm --network lamma_lamma -v "$PWD:/src" -w /src \
+          docker run --rm --network lamma_data -v "$PWD:/src" -w /src \
             -e LAMMA_API=http://api:8000 \
             -e LAMMA_TEST_DATABASE_URL="postgres://lamma_app:lamma-dev-only-app@postgres:5432/lamma?sslmode=disable" \
             golang:${{ env.GO_VERSION }} go test -race -count=1 -tags=integration,e2e ./integration/... ./e2e/...

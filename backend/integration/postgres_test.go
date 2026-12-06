@@ -3,7 +3,7 @@
 // Package integration tests repositories and concurrency-sensitive flows
 // against a real PostgreSQL (migrations applied):
 //
-//	GO_DOCKER_ARGS="--network lamma_lamma -e LAMMA_TEST_DATABASE_URL=postgres://lamma_app:...@postgres:5432/lamma" \
+//	GO_DOCKER_ARGS="--network lamma_data -e LAMMA_TEST_DATABASE_URL=postgres://lamma_app:...@postgres:5432/lamma" \
 //	  scripts/go.sh go test -race -tags=integration ./integration/...
 package integration
 

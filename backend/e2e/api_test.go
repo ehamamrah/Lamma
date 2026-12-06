@@ -3,7 +3,7 @@
 // Package e2e exercises the running stack's API end to end:
 //
 //	docker compose up -d migrate api
-//	GO_DOCKER_ARGS="--network lamma_lamma -e LAMMA_API=http://api:8000" scripts/go.sh go test -tags=e2e ./e2e/...
+//	GO_DOCKER_ARGS="--network lamma_data -e LAMMA_API=http://api:8000" scripts/go.sh go test -tags=e2e ./e2e/...
 package e2e
 
 import (

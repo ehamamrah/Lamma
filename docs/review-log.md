@@ -270,7 +270,7 @@ reviewed the implementation.
 | BA10-8 | Info | Guests who first entered before a change are asked on every return | **Accepted** and stated in ADR-020 |
 | CI | — | `funlen` on `postgres.Connect`; stale sqlc comment | Session settings split out; code regenerated; lint run locally with the CI-pinned version before pushing |
 
-## Phase 11: performance, locking, limiter and transport review
+## Phase 10 — Performance, locking, rate limiters and transport security
 
 Two reviewers (architecture, security/performance) reviewed independently,
 then critiqued each other's findings before implementation.

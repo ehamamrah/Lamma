@@ -23,6 +23,9 @@ func Connect(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, erro
 	cfg.HealthCheckPeriod = time.Minute
 	cfg.ConnConfig.RuntimeParams["application_name"] = "lamma-api"
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5000"
+	// A hot row must not park pooled connections for the whole statement
+	// timeout: give up on a lock after 1s and let the client retry.
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "1000"
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "10000"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

@@ -55,9 +55,16 @@ func (f *fakeParts) FilterAdmitted(_ context.Context, _ uuid.UUID, c []uuid.UUID
 	}
 	return out, nil
 }
-func (f *fakeParts) InRoomIDs(context.Context, uuid.UUID) ([]uuid.UUID, error) { return f.inRoom, nil }
-func (f *fakeParts) MarkRoomEmpty(context.Context, uuid.UUID) error            { f.roomEmpty = true; return nil }
-func (f *fakeParts) CountInRoom(context.Context) (int64, error)                { return 7, nil }
+func (f *fakeParts) ClearGhosts(_ context.Context, _ uuid.UUID, live []uuid.UUID) (int64, error) {
+	for _, id := range f.inRoom {
+		if !slices.Contains(live, id) {
+			f.notInRoom = append(f.notInRoom, id)
+		}
+	}
+	return int64(len(f.notInRoom)), nil
+}
+func (f *fakeParts) MarkRoomEmpty(context.Context, uuid.UUID) error { f.roomEmpty = true; return nil }
+func (f *fakeParts) CountInRoom(context.Context) (int64, error)     { return 7, nil }
 
 type fakeLK struct {
 	mu        sync.Mutex

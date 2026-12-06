@@ -287,7 +287,8 @@ WHERE id IN (
   SELECT id FROM meetings
   WHERE status = 'ended' AND ended_at < now() - $1::interval
     AND room_closed_at IS NOT NULL
-  LIMIT 500
+  LIMIT 100
+  FOR UPDATE SKIP LOCKED
 )
 `
 

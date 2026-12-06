@@ -123,8 +123,3 @@ func (s *Service) CurrentStatus(ctx context.Context, pr access.Principal) (acces
 	p, err := s.d.Store.Get(ctx, pr.MeetingID, pr.ParticipantID)
 	return p.Status, err
 }
-
-// Current returns the caller's participant row.
-func (s *Service) Current(ctx context.Context, pr access.Principal) (Participant, error) {
-	return s.d.Store.Get(ctx, pr.MeetingID, pr.ParticipantID)
-}

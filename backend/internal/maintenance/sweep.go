@@ -56,23 +56,8 @@ func (w *Worker) evictUnadmitted(ctx context.Context, meetingID uuid.UUID, conne
 // clearGhosts frees seats of participants the DB thinks are connected but
 // LiveKit does not list (a lost participant_left webhook).
 func (w *Worker) clearGhosts(ctx context.Context, meetingID uuid.UUID, connected []string) error {
-	inRoom, err := w.parts.InRoomIDs(ctx, meetingID)
-	if err != nil {
-		return err
-	}
-	live := make(map[string]struct{}, len(connected))
-	for _, id := range connected {
-		live[id] = struct{}{}
-	}
-	for _, id := range inRoom {
-		if _, ok := live[id.String()]; ok {
-			continue
-		}
-		if err := w.parts.MarkNotInRoom(ctx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := w.parts.ClearGhosts(ctx, meetingID, parseIDs(connected))
+	return err
 }
 
 func parseIDs(identities []string) []uuid.UUID {

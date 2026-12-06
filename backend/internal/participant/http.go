@@ -58,6 +58,13 @@ func ToDTO(p Participant) DTO {
 	return DTO{ID: p.ID.String(), DisplayName: p.DisplayName, Role: string(p.Role), Status: string(p.Status)}
 }
 
+func principalDTO(pr access.Principal) DTO {
+	return DTO{
+		ID: pr.ParticipantID.String(), DisplayName: pr.DisplayName,
+		Role: string(pr.Role), Status: string(pr.Status),
+	}
+}
+
 type joinRequest struct {
 	DisplayName string `json:"displayName"`
 	Password    string `json:"password"`
@@ -102,13 +109,9 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, apperr.ErrNoSession)
 		return
 	}
-	p, err := h.svc.Current(r.Context(), pr)
-	if err != nil {
-		httpx.Error(w, r, err)
-		return
-	}
+	// The session lookup already read this row; no second query per poll.
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"participant": ToDTO(p), "meetingOpen": pr.MeetingOpen(time.Now()),
+		"participant": principalDTO(pr), "meetingOpen": pr.MeetingOpen(time.Now()),
 	})
 }
 

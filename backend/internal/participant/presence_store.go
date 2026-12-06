@@ -61,9 +61,10 @@ func (s *PGStore) FilterAdmitted(ctx context.Context, meetingID uuid.UUID, candi
 	return s.q(ctx).FilterAdmitted(ctx, store.FilterAdmittedParams{MeetingID: meetingID, Candidates: candidates})
 }
 
-// InRoomIDs lists participants the DB believes are connected.
-func (s *PGStore) InRoomIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
-	return s.q(ctx).ListInRoomIDs(ctx, meetingID)
+// ClearGhosts marks not-in-room every participant the DB believes is
+// connected but LiveKit does not list.
+func (s *PGStore) ClearGhosts(ctx context.Context, meetingID uuid.UUID, live []uuid.UUID) (int64, error) {
+	return s.q(ctx).ClearGhosts(ctx, store.ClearGhostsParams{MeetingID: meetingID, Live: live})
 }
 
 // CountInRoom counts connected participants across all meetings.

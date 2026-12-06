@@ -93,6 +93,28 @@ func (q *Queries) ClaimLease(ctx context.Context, arg ClaimLeaseParams) (ClaimLe
 	return i, err
 }
 
+const clearGhosts = `-- name: ClearGhosts :execrows
+UPDATE participants SET in_room = false
+WHERE meeting_id = $1 AND in_room
+  AND in_room_at < now() - interval '1 minute'
+  AND id <> ALL($2::uuid[])
+`
+
+type ClearGhostsParams struct {
+	MeetingID uuid.UUID
+	Live      []uuid.UUID
+}
+
+// One statement, so a reconnect between "list" and "clear" cannot be lost.
+// Grace period: a participant_joined arriving during a sweep is not a ghost.
+func (q *Queries) ClearGhosts(ctx context.Context, arg ClearGhostsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearGhosts, arg.MeetingID, arg.Live)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countFreshWaiting = `-- name: CountFreshWaiting :one
 SELECT count(*) FILTER (WHERE origin_hash = $2) AS by_origin,
        count(*) AS total
@@ -356,32 +378,6 @@ func (q *Queries) ListFreshWaiting(ctx context.Context, meetingID uuid.UUID) ([]
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listInRoomIDs = `-- name: ListInRoomIDs :many
-SELECT id FROM participants
-WHERE meeting_id = $1 AND in_room AND in_room_at < now() - interval '1 minute'
-`
-
-// Grace period: a participant_joined arriving during a sweep is not a ghost.
-func (q *Queries) ListInRoomIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listInRoomIDs, meetingID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

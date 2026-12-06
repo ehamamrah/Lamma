@@ -4,12 +4,14 @@ package httpx
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
 	"mime"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
@@ -48,6 +50,9 @@ func JSON(w http.ResponseWriter, status int, v any) {
 // and are logged with context; their details never reach the client.
 func Error(w http.ResponseWriter, r *http.Request, err error) {
 	appErr, ok := apperr.As(err)
+	if !ok && lockTimeout(err) {
+		appErr, ok = apperr.ErrBusy.WithRetry(time.Second), true
+	}
 	if !ok {
 		slog.ErrorContext(r.Context(), "unhandled error", slog.Any("error", err))
 		appErr = apperr.New(apperr.KindInternal, "internal", "Something went wrong.")
@@ -61,6 +66,14 @@ func Error(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 	}
 	writeProblem(w, status, appErr)
+}
+
+// lockTimeout reports a Postgres lock_timeout (SQLSTATE 55P03): a hot row,
+// not a fault, so the client gets a retryable 503 instead of a 500. The
+// interface check keeps the driver out of this package.
+func lockTimeout(err error) bool {
+	var pg interface{ SQLState() string }
+	return errors.As(err, &pg) && pg.SQLState() == "55P03"
 }
 
 func writeProblem(w http.ResponseWriter, status int, e *apperr.Error) {

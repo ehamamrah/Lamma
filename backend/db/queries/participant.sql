@@ -125,7 +125,10 @@ SELECT count(*) FROM participants WHERE in_room;
 INSERT INTO moderation_events (meeting_id, actor_id, action, target_id)
 VALUES ($1, $2, $3, $4);
 
--- name: ListInRoomIDs :many
+-- name: ClearGhosts :execrows
+-- One statement, so a reconnect between "list" and "clear" cannot be lost.
 -- Grace period: a participant_joined arriving during a sweep is not a ghost.
-SELECT id FROM participants
-WHERE meeting_id = $1 AND in_room AND in_room_at < now() - interval '1 minute';
+UPDATE participants SET in_room = false
+WHERE meeting_id = sqlc.arg(meeting_id) AND in_room
+  AND in_room_at < now() - interval '1 minute'
+  AND id <> ALL(sqlc.arg(live)::uuid[]);

@@ -3,11 +3,14 @@ package httpx
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
@@ -108,5 +111,14 @@ func TestRequestIDRejectsMalformedInput(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), r)
 	if !validRequestID.MatchString(seen) || strings.Contains(seen, "\n") {
 		t.Fatalf("malformed request id propagated: %q", seen)
+	}
+}
+
+func TestErrorMapsLockTimeoutToRetryableBusy(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	Error(rec, req, fmt.Errorf("claim seat: %w", &pgconn.PgError{Code: "55P03"}))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "1" {
+		t.Fatalf("status = %d, Retry-After = %q; want 503 and 1", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }

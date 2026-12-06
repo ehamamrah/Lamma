@@ -34,7 +34,7 @@ type Participants interface {
 	ClaimIntruders(ctx context.Context) ([]participant.Intruder, error)
 	MarkNotInRoom(ctx context.Context, id uuid.UUID) error
 	FilterAdmitted(ctx context.Context, meetingID uuid.UUID, candidates []uuid.UUID) ([]uuid.UUID, error)
-	InRoomIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error)
+	ClearGhosts(ctx context.Context, meetingID uuid.UUID, live []uuid.UUID) (int64, error)
 	MarkRoomEmpty(ctx context.Context, meetingID uuid.UUID) error
 	CountInRoom(ctx context.Context) (int64, error)
 }

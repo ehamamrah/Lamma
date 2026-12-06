@@ -21,17 +21,22 @@ func Connect(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, erro
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.HealthCheckPeriod = time.Minute
-	cfg.ConnConfig.RuntimeParams["application_name"] = "lamma-api"
-	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5000"
-	// A hot row must not park pooled connections for the whole statement
-	// timeout: give up on a lock after 1s and let the client retry.
-	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "1000"
-	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "10000"
+	setSessionParams(cfg.ConnConfig.RuntimeParams)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
 	return pool, pingWithTimeout(ctx, pool)
+}
+
+// setSessionParams bounds every statement, lock wait and idle transaction.
+func setSessionParams(p map[string]string) {
+	p["application_name"] = "lamma-api"
+	p["statement_timeout"] = "5000"
+	// A hot row must not park pooled connections for the whole statement
+	// timeout: give up on a lock after 1s and let the client retry.
+	p["lock_timeout"] = "1000"
+	p["idle_in_transaction_session_timeout"] = "10000"
 }
 
 func pingWithTimeout(ctx context.Context, pool *pgxpool.Pool) error {

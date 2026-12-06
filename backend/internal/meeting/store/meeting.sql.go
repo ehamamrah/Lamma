@@ -335,7 +335,7 @@ type UpdateMeetingSettingsParams struct {
 	PasswordHash   string
 }
 
-// change_password: password_hash becomes the given hash (” removes it).
+// change_password: password_hash becomes the given hash; an empty one removes it.
 func (q *Queries) UpdateMeetingSettings(ctx context.Context, arg UpdateMeetingSettingsParams) (Meeting, error) {
 	row := q.db.QueryRow(ctx, updateMeetingSettings,
 		arg.ID,

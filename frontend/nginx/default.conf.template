@@ -7,7 +7,8 @@ server {
   listen 8080;
   limit_conn addr_conn 128;
   root /usr/share/nginx/html;
-  include /tmp/nginx/security-headers.inc;
+  # Security headers are set per location, never at server level: /api/
+  # would inherit the SPA's CSP and override the API's stricter one.
 
   location = /healthz {
     access_log off;
@@ -31,8 +32,10 @@ server {
   }
 
   # Internal routes (webhooks, metrics) are never exposed publicly.
-  location /internal/ { return 404; }
-  location = /metrics { return 404; }
+  location ~ ^/(internal/|metrics$) {
+    include /tmp/nginx/security-headers.inc;
+    return 404;
+  }
 
   location /assets/ {
     include /tmp/nginx/security-headers.inc;

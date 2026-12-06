@@ -71,7 +71,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        printf 'user default off\nuser lamma on >%s ~* &* +@all -@dangerous\nsave ""\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy volatile-lru\n'
+        printf 'user default off\nuser lamma on >%s ~* &* +@all -@dangerous\nsave ""\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy noeviction\n'
         "$$REDIS_PASSWORD" > /tmp/redis.conf && exec redis-server /tmp/redis.conf
     healthcheck:
       test: ["CMD-SHELL", "redis-cli --user lamma -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]

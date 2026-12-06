@@ -33,8 +33,8 @@ func TestParseRate(t *testing.T) {
 
 func baseEnv() map[string]string {
 	return map[string]string{
-		"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://x",
-		"LIVEKIT_URL": "http://lk", "LIVEKIT_PUBLIC_URL": "ws://lk",
+		"DATABASE_URL": "postgres://postgres/db", "REDIS_URL": "redis://redis:6379",
+		"LIVEKIT_URL": "http://livekit:7880", "LIVEKIT_PUBLIC_URL": "ws://lk",
 		"LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "lamma-dev-only-livekit-secret-0123456789",
 		"ORIGIN_HASH_KEY": "lamma-dev-only-origin-hash-key-0123456789",
 		"COOKIE_SECURE":   "false", "APP_ENV": "development",

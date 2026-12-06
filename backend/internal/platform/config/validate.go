@@ -56,7 +56,7 @@ func validateProduction(c Config) []error {
 			errs = append(errs, fmt.Errorf("CORS_ALLOWED_ORIGINS: %q must be https in production", o))
 		}
 	}
-	return errs
+	return append(errs, validateTransport(c)...)
 }
 
 func appendIfWeak(errs []error, key, secret string) []error {

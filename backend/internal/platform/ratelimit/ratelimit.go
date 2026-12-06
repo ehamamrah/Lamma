@@ -7,6 +7,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"hash"
+	"io"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -45,6 +47,7 @@ type Policy struct {
 type Limiter struct {
 	gcra       *redis_rate.Limiter
 	secret     []byte
+	macs       sync.Pool // hash.Hash keyed with secret, reused across calls
 	rejections *prometheus.CounterVec
 	skipUntil  atomic.Int64
 	inFallback atomic.Bool // fallback buckets exist; dropped once Redis answers
@@ -55,12 +58,14 @@ type Limiter struct {
 // New creates a Limiter backed by rdb. Keys are HMAC'd with secret so no raw
 // client addresses are stored in Redis.
 func New(rdb *redis.Client, secret []byte, rejections *prometheus.CounterVec) *Limiter {
-	return &Limiter{
+	l := &Limiter{
 		gcra:       redis_rate.NewLimiter(rdb),
 		secret:     secret,
 		rejections: rejections,
 		fallback:   make(map[string]*rate.Limiter),
 	}
+	l.macs.New = func() any { return hmac.New(sha256.New, secret) }
+	return l
 }
 
 var errUnavailable = apperr.New(apperr.KindUnavailable, "rate_limit_unavailable",
@@ -102,9 +107,16 @@ func gcraLimit(p Policy) redis_rate.Limit {
 }
 
 func (l *Limiter) hashKey(policy, key string) string {
-	mac := hmac.New(sha256.New, l.secret)
-	mac.Write([]byte(policy + "\x00" + key))
-	return hex.EncodeToString(mac.Sum(nil)[:16])
+	mac := l.macs.Get().(hash.Hash) //nolint:forcetypeassert // pool only holds hash.Hash
+	defer l.macs.Put(mac)
+	mac.Reset()
+	_, _ = io.WriteString(mac, policy)
+	_, _ = mac.Write([]byte{0})
+	_, _ = io.WriteString(mac, key)
+	var sum [sha256.Size]byte
+	var out [32]byte
+	hex.Encode(out[:], mac.Sum(sum[:0])[:16])
+	return string(out[:])
 }
 
 func (l *Limiter) reject(p Policy, retryAfter time.Duration) error {

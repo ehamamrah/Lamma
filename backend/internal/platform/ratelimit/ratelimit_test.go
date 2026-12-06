@@ -2,6 +2,9 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -200,5 +203,18 @@ func TestLimitIsSharedAcrossInstances(t *testing.T) {
 	}
 	if a.Allow(ctx, p, "1.2.3.4") == nil || b.Allow(ctx, p, "1.2.3.4") == nil {
 		t.Fatal("the 11th request must be rejected on every replica")
+	}
+}
+
+func TestHashKeyMatchesPlainHMACAndIsStable(t *testing.T) {
+	secret := []byte("s3cret")
+	l := New(nil, secret, prometheus.NewCounterVec(prometheus.CounterOpts{Name: "x"}, []string{"policy"}))
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("join\x00203.0.113.7"))
+	want := hex.EncodeToString(mac.Sum(nil)[:16])
+	for range 3 {
+		if got := l.hashKey("join", "203.0.113.7"); got != want {
+			t.Fatalf("hashKey = %s, want %s", got, want)
+		}
 	}
 }

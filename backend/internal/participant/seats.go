@@ -129,6 +129,10 @@ func (s *Seats) checkPending(ctx context.Context, pr access.Principal) error {
 	return nil
 }
 
+// ensureRoomBudget caps CreateRoom (with its retries) on the token path, so a
+// slow LiveKit costs one bounded wait and a retryable 503, not ~9s.
+const ensureRoomBudget = 4 * time.Second
+
 // ensureRoom calls CreateRoom unless someone is connected (then the room
 // certainly exists); a lost room_finished webhook can never strand a meeting.
 func (s *Seats) ensureRoom(ctx context.Context, meetingID uuid.UUID) error {
@@ -139,7 +143,9 @@ func (s *Seats) ensureRoom(ctx context.Context, meetingID uuid.UUID) error {
 	if busy {
 		return nil
 	}
-	if err := s.d.Rooms.EnsureRoom(ctx, meetingID.String()); err != nil {
+	rctx, cancel := context.WithTimeout(ctx, ensureRoomBudget)
+	defer cancel()
+	if err := s.d.Rooms.EnsureRoom(rctx, meetingID.String()); err != nil {
 		slog.WarnContext(ctx, "ensure room failed", slog.Any("error", err))
 		return liveKitError(err)
 	}

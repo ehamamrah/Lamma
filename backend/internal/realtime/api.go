@@ -35,7 +35,9 @@ func newHTTPClient() *http.Client {
 			DialContext:         (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			MaxIdleConns:        32,
 			MaxIdleConnsPerHost: 32,
-			IdleConnTimeout:     90 * time.Second,
+			// Cap a meeting-start burst so it cannot open unbounded sockets.
+			MaxConnsPerHost: 64,
+			IdleConnTimeout: 90 * time.Second,
 		},
 	}
 }

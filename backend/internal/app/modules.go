@@ -119,8 +119,8 @@ type notifier struct {
 	lk  *realtime.Client
 }
 
-func (n notifier) Decided(ctx context.Context, id uuid.UUID, s access.Status) {
-	n.hub.Decided(ctx, id, s)
+func (n notifier) Decided(ctx context.Context, s access.Status, ids ...uuid.UUID) {
+	n.hub.Decided(ctx, s, ids...)
 }
 
 func (n notifier) Waiting(ctx context.Context, meetingID, hostID uuid.UUID) {

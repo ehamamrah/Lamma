@@ -61,7 +61,7 @@ func TestDecisionDeliveredAcrossPubSub(t *testing.T) {
 	defer release()
 	deadline := time.After(3 * time.Second)
 	for {
-		h.Decided(context.Background(), id, access.StatusAdmitted)
+		h.Decided(context.Background(), access.StatusAdmitted, id)
 		select {
 		case got := <-ch:
 			if got != access.StatusAdmitted {

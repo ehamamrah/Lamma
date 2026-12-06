@@ -161,13 +161,15 @@ type fakeNotifier struct {
 	decided map[uuid.UUID]access.Status
 }
 
-func (f *fakeNotifier) Decided(_ context.Context, id uuid.UUID, s access.Status) {
+func (f *fakeNotifier) Decided(_ context.Context, s access.Status, ids ...uuid.UUID) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.decided == nil {
 		f.decided = map[uuid.UUID]access.Status{}
 	}
-	f.decided[id] = s
+	for _, id := range ids {
+		f.decided[id] = s
+	}
 }
 func (f *fakeNotifier) Waiting(context.Context, uuid.UUID, uuid.UUID) { f.waiting++ }
 

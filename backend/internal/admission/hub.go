@@ -90,10 +90,26 @@ func (h *Hub) Done() <-chan struct{} { return h.done }
 // Shutdown ends all streams (wired to http.Server.RegisterOnShutdown).
 func (h *Hub) Shutdown() { h.shutOnce.Do(func() { close(h.done) }) }
 
-// Decided publishes a decision for a waiting participant (after commit).
-func (h *Hub) Decided(ctx context.Context, id uuid.UUID, status access.Status) {
-	if err := h.rdb.Publish(ctx, channelPrefix+id.String(), string(status)).Err(); err != nil {
-		slog.WarnContext(ctx, "publish admission decision", slog.Any("error", err))
+// publishBudget bounds a batch of decision publishes; callers pass a
+// detached context so the host's request cannot cancel delivery.
+const publishBudget = time.Second
+
+// Decided publishes one decision for each waiting participant (after commit)
+// in a single pipelined round trip.
+func (h *Hub) Decided(ctx context.Context, status access.Status, ids ...uuid.UUID) {
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, publishBudget)
+	defer cancel()
+	_, err := h.rdb.Pipelined(ctx, func(p redis.Pipeliner) error {
+		for _, id := range ids {
+			p.Publish(ctx, channelPrefix+id.String(), string(status))
+		}
+		return nil
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "publish admission decisions", slog.Int("count", len(ids)), slog.Any("error", err))
 	}
 }
 

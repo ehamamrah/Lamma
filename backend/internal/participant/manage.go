@@ -49,7 +49,7 @@ func (s *Service) decide(ctx context.Context, meetingID, actor, target uuid.UUID
 	if err != nil {
 		return err
 	}
-	s.d.Notifier.Decided(context.WithoutCancel(ctx), target, to)
+	s.d.Notifier.Decided(context.WithoutCancel(ctx), to, target)
 	return nil
 }
 
@@ -59,9 +59,7 @@ func (s *Service) DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID
 	if err != nil {
 		return 0, err
 	}
-	for _, id := range ids {
-		s.d.Notifier.Decided(context.WithoutCancel(ctx), id, access.StatusDenied)
-	}
+	s.d.Notifier.Decided(context.WithoutCancel(ctx), access.StatusDenied, ids...)
 	return len(ids), nil
 }
 
@@ -73,9 +71,7 @@ func (s *Service) RequireReverify(ctx context.Context, meetingID uuid.UUID) erro
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		s.d.Notifier.Decided(context.WithoutCancel(ctx), id, access.StatusLeft)
-	}
+	s.d.Notifier.Decided(context.WithoutCancel(ctx), access.StatusLeft, ids...)
 	return nil
 }
 
@@ -88,7 +84,7 @@ func (s *Service) Remove(ctx context.Context, meetingID, actor, target uuid.UUID
 		return s.explainNotRemovable(ctx, meetingID, target)
 	}
 	if err == nil && previous == access.StatusWaiting {
-		s.d.Notifier.Decided(context.WithoutCancel(ctx), target, access.StatusDenied)
+		s.d.Notifier.Decided(context.WithoutCancel(ctx), access.StatusDenied, target)
 	}
 	return err
 }

@@ -57,7 +57,7 @@ type MeetingLookup interface {
 
 // Notifier delivers waiting-room events (best effort, after commit).
 type Notifier interface {
-	Decided(ctx context.Context, participantID uuid.UUID, decision access.Status)
+	Decided(ctx context.Context, decision access.Status, participantIDs ...uuid.UUID)
 	Waiting(ctx context.Context, meetingID, hostID uuid.UUID)
 }
 

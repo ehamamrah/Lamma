@@ -112,7 +112,11 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, h.toDTO(m, false))
+	dto := h.toDTO(m, false)
+	if _, member := access.FromContext(r.Context()); m.RequiresPassword() && !member {
+		dto.Title = "" // a private meeting's title is for those who know the password (SP9-12)
+	}
+	httpx.JSON(w, http.StatusOK, dto)
 }
 
 func (h *Handler) toDTO(m Meeting, withURL bool) DTO {

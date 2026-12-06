@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -24,10 +25,26 @@ type Meeting struct {
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
 	RoomCreated  bool
+	// PasswordChangedAt is when a host last set, changed or removed the
+	// password after creation; zero if never.
+	PasswordChangedAt time.Time
 }
 
 // RequiresPassword reports whether joining needs a password.
 func (m Meeting) RequiresPassword() bool { return m.PasswordHash != "" }
+
+// Password length bounds for new passwords. Existing 8–9 character
+// passwords keep working; only setting one enforces the minimum (SP9-1).
+const (
+	minPasswordRunes = 10
+	MaxPasswordRunes = 64
+)
+
+// ValidPassword reports whether pw may be set as a meeting password.
+func ValidPassword(pw string) bool {
+	n := utf8.RuneCountInString(pw)
+	return n >= minPasswordRunes && n <= MaxPasswordRunes
+}
 
 // codeAlphabet is Crockford base32 in lower case (no i, l, o, u): 32 symbols,
 // so masking a random byte with 31 is unbiased. 12 symbols = 60 bits.
@@ -60,7 +77,7 @@ var (
 	ErrCodeTaken = errors.New("meeting code collision")
 
 	errInvalidTitle    = apperr.New(apperr.KindInvalid, "invalid_title", "Title must be at most 120 characters.")
-	errInvalidPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 8–64 characters.")
+	errInvalidPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 10–64 characters.")
 	errInvalidExpiry   = apperr.New(apperr.KindInvalid, "invalid_expiry", "Meeting duration is out of range.")
 	errInvalidName     = apperr.New(apperr.KindInvalid, "invalid_display_name", "Name must be 1–40 characters.")
 )

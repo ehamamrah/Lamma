@@ -54,11 +54,12 @@ func (s *PGStore) GetOpenByID(ctx context.Context, id uuid.UUID) (Meeting, error
 }
 
 // UpdateSettings updates settings and audits each change atomically.
-func (s *PGStore) UpdateSettings(ctx context.Context, id, actor uuid.UUID, in Settings) (Meeting, error) {
+func (s *PGStore) UpdateSettings(ctx context.Context, id, actor uuid.UUID, in storedSettings) (Meeting, error) {
 	var m Meeting
 	err := s.tx.InTx(ctx, func(ctx context.Context) error {
 		row, err := s.q(ctx).UpdateMeetingSettings(ctx, store.UpdateMeetingSettingsParams{
 			ID: id, Locked: optBool(in.Locked), WaitingRoom: optBool(in.WaitingRoom),
+			ChangePassword: in.ChangePassword, PasswordHash: in.PasswordHash,
 		})
 		if m, err = toMeeting(row, err); err != nil {
 			return err
@@ -68,7 +69,7 @@ func (s *PGStore) UpdateSettings(ctx context.Context, id, actor uuid.UUID, in Se
 	return m, err
 }
 
-func (s *PGStore) auditSettings(ctx context.Context, id, actor uuid.UUID, in Settings) error {
+func (s *PGStore) auditSettings(ctx context.Context, id, actor uuid.UUID, in storedSettings) error {
 	for _, action := range settingsActions(in) {
 		if err := s.audit(ctx, id, &actor, action); err != nil {
 			return err
@@ -77,8 +78,13 @@ func (s *PGStore) auditSettings(ctx context.Context, id, actor uuid.UUID, in Set
 	return nil
 }
 
-func settingsActions(in Settings) []string {
+// settingsActions names what changed; a password is audited as an event,
+// never its value.
+func settingsActions(in storedSettings) []string {
 	var out []string
+	if in.ChangePassword {
+		out = append(out, pick(in.PasswordHash != "", "password_set", "password_cleared"))
+	}
 	if in.Locked != nil {
 		out = append(out, pick(*in.Locked, "lock", "unlock"))
 	}
@@ -179,6 +185,7 @@ func toMeeting(row store.Meeting, err error) (Meeting, error) {
 		ID: row.ID, Code: row.Code, Title: deref(row.Title), PasswordHash: deref(row.PasswordHash),
 		WaitingRoom: row.WaitingRoom, Locked: row.Locked,
 		CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, RoomCreated: row.RoomCreatedAt != nil,
+		PasswordChangedAt: derefTime(row.PasswordChangedAt),
 	}, nil
 }
 
@@ -201,4 +208,11 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func derefTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }

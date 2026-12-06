@@ -22,6 +22,7 @@ type Participant struct {
 	StatusAt    time.Time
 	InRoom      bool
 	OriginHash  []byte
+	CreatedAt   time.Time
 }
 
 // waitingTTL is how long a waiting entry stays fresh (PLAN.md §9).
@@ -44,8 +45,6 @@ const (
 	maxWaitingPerMeeting       = 50
 	maxUnconnectedPerOrigin    = 3
 	maxLeasesWithoutConnecting = 3
-	// maxPasswordRunes matches the longest password a meeting can be given.
-	maxPasswordRunes = 64
 )
 
 // Errors returned by the participant module.
@@ -56,6 +55,7 @@ var (
 	errDenied           = apperr.New(apperr.KindForbidden, "denied", "The host declined your request to join.")
 	errPasswordRequired = apperr.New(apperr.KindUnauthorized, "password_required", "This meeting requires a password.")
 	errInvalidPassword  = apperr.New(apperr.KindUnauthorized, "invalid_password", "Incorrect meeting password.")
+	errPasswordChanged  = apperr.New(apperr.KindConflict, "password_changed", "The host changed the meeting password. Enter the new one.")
 	errWaitingFull      = apperr.New(apperr.KindConflict, "waiting_room_full", "The waiting room is full. Try again later.")
 	errTooManyPending   = apperr.New(apperr.KindRateLimited, "too_many_pending", "Too many unconnected joins from your network.").WithRetry(time.Minute)
 	errNotWaiting       = apperr.New(apperr.KindConflict, "not_waiting", "That participant is not in the waiting room.")

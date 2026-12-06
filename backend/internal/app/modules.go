@@ -70,9 +70,13 @@ func (c *container) buildServices() {
 	// The participant service needs meeting lookups and the meeting service
 	// needs the participant service as its HostRegistrar: wire via a late-bound lookup.
 	lookup := &lateLookup{}
+	pol := c.policies()
+	failures := c.limiter.BudgetFor(pol.passwordFailures)
 	c.parts = participant.NewService(participant.Deps{
 		Store: c.partStore, Meetings: lookup, Notifier: notifier{hub: c.hub, lk: c.lk},
-		Passwords: hasher, Tx: c.tx, PasswordLimit: participant.RateCheck(c.limiter.For(c.policies().password)),
+		Passwords: hasher, Tx: c.tx, PasswordLimit: participant.RateCheck(c.limiter.For(pol.password)),
+		PasswordNetLimit: participant.RateCheck(c.limiter.For(pol.passwordNet)),
+		PasswordFailures: participant.FailureBudget{Record: failures.Record, Exceeded: failures.Exceeded},
 	})
 	c.meetings = meeting.NewService(c.meetStore, c.parts, c.tx, hasher, meeting.Config{
 		DefaultTTL: c.cfg.Meeting.DefaultTTL, MaxTTL: c.cfg.Meeting.MaxTTL,

@@ -14,9 +14,14 @@ SELECT * FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now();
 
 -- name: UpdateMeetingSettings :one
+-- change_password: password_hash becomes the given hash; an empty one removes it.
 UPDATE meetings
 SET locked       = coalesce(sqlc.narg(locked), locked),
-    waiting_room = coalesce(sqlc.narg(waiting_room), waiting_room)
+    waiting_room = coalesce(sqlc.narg(waiting_room), waiting_room),
+    password_hash = CASE WHEN sqlc.arg(change_password)::bool
+                      THEN nullif(sqlc.arg(password_hash)::text, '') ELSE password_hash END,
+    password_changed_at = CASE WHEN sqlc.arg(change_password)::bool
+                            THEN now() ELSE password_changed_at END
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 RETURNING *;
 

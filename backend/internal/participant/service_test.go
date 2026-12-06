@@ -3,6 +3,7 @@ package participant
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,14 +15,17 @@ import (
 )
 
 type harness struct {
-	svc       *Service
-	seats     *Seats
-	store     *memStore
-	meetings  *fakeMeetings
-	notifier  *fakeNotifier
-	passwords *fakePasswords
-	limitErr  error
-	limitHits int
+	svc         *Service
+	seats       *Seats
+	store       *memStore
+	meetings    *fakeMeetings
+	notifier    *fakeNotifier
+	passwords   *fakePasswords
+	limitErr    error
+	limitHits   int
+	netHits     int
+	failures    int
+	underAttack bool
 }
 
 func newHarness(m meeting.Meeting, lock MeetingLock) *harness {
@@ -29,7 +33,12 @@ func newHarness(m meeting.Meeting, lock MeetingLock) *harness {
 		notifier: &fakeNotifier{}, passwords: &fakePasswords{}}
 	h.svc = NewService(Deps{
 		Store: h.store, Meetings: h.meetings, Notifier: h.notifier, Passwords: h.passwords, Tx: inlineTx{},
-		PasswordLimit: func(context.Context, string) error { h.limitHits++; return h.limitErr },
+		PasswordLimit:    func(context.Context, string) error { h.limitHits++; return h.limitErr },
+		PasswordNetLimit: func(context.Context, string) error { h.netHits++; return nil },
+		PasswordFailures: FailureBudget{
+			Record:   func(context.Context, string) { h.failures++ },
+			Exceeded: func(context.Context, string) bool { return h.underAttack },
+		},
 	})
 	h.seats = h.newSeats(fakeRooms{})
 	return h
@@ -119,17 +128,95 @@ func TestPasswordCheck(t *testing.T) {
 		wantLimitHits int
 	}{
 		{"missing password does not consume budget", "", nil, "password_required", 0, 0},
+		{"oversized password spends no budget", strings.Repeat("p", 65), nil, "invalid_password", 0, 0},
 		{"wrong password", "wrong-pass", nil, "invalid_password", 1, 1},
 		{"right password", "right-pass", nil, "", 1, 1},
 		{"limit checked before argon2", "right-pass", apperr.ErrRateLimited, "rate_limited", 0, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(m, MeetingLock{})
+			h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash})
 			h.limitErr = tt.limitErr
 			_, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: tt.password})
 			if codeOf(err) != tt.wantCode || h.passwords.calls != tt.wantVerifies || h.limitHits != tt.wantLimitHits {
 				t.Fatalf("err=%v verifies=%d limits=%d", err, h.passwords.calls, h.limitHits)
+			}
+			if h.netHits != h.passwords.calls {
+				t.Fatalf("network budget charged %d times for %d argon2 runs", h.netHits, h.passwords.calls)
+			}
+			if wantFail := tt.wantCode == "invalid_password" && tt.wantVerifies == 1; (h.failures == 1) != wantFail {
+				t.Fatalf("failures recorded = %d", h.failures)
+			}
+		})
+	}
+}
+
+// SP9-1: once a meeting's wrong-password budget is spent, even the right
+// password goes to the waiting room, so a guessed password admits no one.
+func TestPasswordUnderAttackForcesWaitingRoom(t *testing.T) {
+	m := testMeeting()
+	m.PasswordHash = "hash:right-pass"
+	h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash})
+	h.underAttack = true
+	res, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "right-pass"})
+	if err != nil || res.Participant.Status != access.StatusWaiting || h.notifier.waiting != 1 {
+		t.Fatalf("got %v / %v, host notified %d", err, res.Participant.Status, h.notifier.waiting)
+	}
+}
+
+// ADR-020: a join checked against one password cannot commit under another.
+func TestPasswordChangedDuringJoin(t *testing.T) {
+	m := testMeeting()
+	m.PasswordHash = "hash:old-password"
+	for name, lock := range map[string]MeetingLock{
+		"changed": {PasswordHash: "hash:new-password"},
+		"removed": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(m, lock)
+			_, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, DisplayName: "G", Password: "old-password"})
+			if codeOf(err) != "password_changed" {
+				t.Fatalf("got %v, want password_changed", err)
+			}
+		})
+	}
+	t.Run("set", func(t *testing.T) {
+		h := newHarness(testMeeting(), MeetingLock{PasswordHash: "hash:new-password"})
+		_, err := h.svc.Join(context.Background(), JoinInput{Code: "abcd-efgh-jkmn", DisplayName: "G"})
+		if codeOf(err) != "password_changed" {
+			t.Fatalf("got %v, want password_changed", err)
+		}
+	})
+}
+
+// A guest who left must give the password again only if the host set or
+// changed it after they first entered; admitted guests are never asked.
+func TestReentryAfterPasswordChange(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   access.Status
+		changed  time.Duration // password change relative to the guest's entry
+		password string
+		want     access.Status
+		wantCode string
+	}{
+		{"changed after entry: asked again", access.StatusLeft, time.Minute, "", "", "password_required"},
+		{"changed after entry: wrong", access.StatusLeft, time.Minute, "nope-nope-nope", "", "invalid_password"},
+		{"changed after entry: right", access.StatusLeft, time.Minute, "new-password", access.StatusAdmitted, ""},
+		{"set before entry: not asked", access.StatusLeft, -time.Minute, "", access.StatusAdmitted, ""},
+		{"admitted guest stays", access.StatusAdmitted, time.Minute, "", access.StatusAdmitted, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := testMeeting()
+			m.PasswordHash = "hash:new-password"
+			h := newHarness(m, MeetingLock{PasswordHash: m.PasswordHash})
+			p, _ := h.store.Insert(context.Background(), NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: tt.status})
+			h.meetings.m.PasswordChangedAt = h.store.byID[p.ID].CreatedAt.Add(tt.changed)
+			pr := principalFor(p, m)
+			res, err := h.svc.Join(context.Background(), JoinInput{Code: m.Code, Session: &pr, Password: tt.password})
+			if codeOf(err) != tt.wantCode || (err == nil && res.Participant.Status != tt.want) {
+				t.Fatalf("got %v / %v", err, res.Participant.Status)
 			}
 		})
 	}

@@ -2,6 +2,7 @@ package moderation
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -14,15 +15,20 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/platform/httpx"
 )
 
+// RequestCheck admits or rejects a request with an *apperr.Error.
+type RequestCheck func(r *http.Request) error
+
 // Handler exposes host-only endpoints on the {code} subrouter.
 type Handler struct {
-	svc   *Service
-	limit func(http.Handler) http.Handler
+	svc            *Service
+	limit          func(http.Handler) http.Handler
+	passwordChange RequestCheck
 }
 
-// NewHandler creates the moderation handler; limit rate-limits per session.
-func NewHandler(svc *Service, limit func(http.Handler) http.Handler) *Handler {
-	return &Handler{svc: svc, limit: limit}
+// NewHandler creates the moderation handler; limit rate-limits per session,
+// passwordChange additionally gates requests that change the password.
+func NewHandler(svc *Service, limit func(http.Handler) http.Handler, passwordChange RequestCheck) *Handler {
+	return &Handler{svc: svc, limit: limit, passwordChange: passwordChange}
 }
 
 // Routes registers the moderation endpoints. Every route requires a host
@@ -132,24 +138,62 @@ func (h *Handler) mute(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// settingsRequest: password is a JSON string to set or replace the
+// password, null to remove it, or absent to leave it unchanged. Go cannot
+// tell null from absent with *string, hence the raw message.
 type settingsRequest struct {
-	Locked      *bool `json:"locked"`
-	WaitingRoom *bool `json:"waitingRoom"`
+	Locked      *bool           `json:"locked"`
+	WaitingRoom *bool           `json:"waitingRoom"`
+	Password    json.RawMessage `json:"password"`
+}
+
+var errBadPassword = apperr.New(apperr.KindInvalid, "invalid_password", "Password must be 10–64 characters.")
+
+// password decodes the password change: nil = unchanged, "" = remove.
+func (req settingsRequest) password() (*string, error) {
+	if len(req.Password) == 0 {
+		return nil, nil
+	}
+	if string(req.Password) == "null" {
+		none := ""
+		return &none, nil
+	}
+	var pw string
+	if err := json.Unmarshal(req.Password, &pw); err != nil || pw == "" {
+		return nil, errBadPassword // "" must not silently remove the password
+	}
+	return &pw, nil
 }
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
-	var req settingsRequest
-	if err := httpx.Decode(w, r, &req); err != nil {
-		httpx.Error(w, r, err)
-		return
-	}
-	pr, _ := access.FromContext(r.Context())
-	m, err := h.svc.UpdateSettings(r.Context(), pr, meeting.Settings{Locked: req.Locked, WaitingRoom: req.WaitingRoom})
+	in, err := h.decodeSettings(w, r)
 	if err != nil {
 		httpx.Error(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]bool{"locked": m.Locked, "waitingRoom": m.WaitingRoom})
+	pr, _ := access.FromContext(r.Context())
+	m, err := h.svc.UpdateSettings(r.Context(), pr, in)
+	if err != nil {
+		httpx.Error(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]bool{
+		"locked": m.Locked, "waitingRoom": m.WaitingRoom, "requiresPassword": m.RequiresPassword(),
+	})
+}
+
+// decodeSettings parses the body and, for a password change, charges the
+// password-change budget before any argon2 work.
+func (h *Handler) decodeSettings(w http.ResponseWriter, r *http.Request) (meeting.Settings, error) {
+	var req settingsRequest
+	if err := httpx.Decode(w, r, &req); err != nil {
+		return meeting.Settings{}, err
+	}
+	pw, err := req.password()
+	if err == nil && pw != nil {
+		err = h.passwordChange(r)
+	}
+	return meeting.Settings{Locked: req.Locked, WaitingRoom: req.WaitingRoom, Password: pw}, err
 }
 
 func (h *Handler) end(w http.ResponseWriter, r *http.Request) {

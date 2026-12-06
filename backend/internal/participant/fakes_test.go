@@ -35,7 +35,7 @@ func (m *memStore) Insert(_ context.Context, n NewParticipant) (Participant, err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := Participant{ID: uuid.New(), MeetingID: n.MeetingID, DisplayName: n.DisplayName,
-		Role: n.Role, Status: n.Status, StatusAt: time.Now(), OriginHash: n.Origin}
+		Role: n.Role, Status: n.Status, StatusAt: time.Now(), OriginHash: n.Origin, CreatedAt: time.Now()}
 	m.byID[p.ID] = &p
 	return p, nil
 }

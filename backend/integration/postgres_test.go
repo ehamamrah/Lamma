@@ -10,6 +10,7 @@ package integration
 import (
 	"context"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/access"
 	"github.com/ehamamrah/lamma/backend/internal/meeting"
 	"github.com/ehamamrah/lamma/backend/internal/participant"
+	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 	"github.com/ehamamrah/lamma/backend/internal/platform/postgres"
 )
 
@@ -36,6 +38,14 @@ func pool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(p.Close)
 	return p
+}
+
+// plainHasher stands in for argon2: the SQL path is under test, not hashing.
+type plainHasher struct{}
+
+func (plainHasher) Hash(_ context.Context, pw string) (string, error) { return "plain:" + pw, nil }
+func (plainHasher) Verify(_ context.Context, enc, pw string) (bool, error) {
+	return enc == "plain:"+pw, nil
 }
 
 type noopRooms struct{}
@@ -63,10 +73,14 @@ type env struct {
 func newEnv(t *testing.T) env {
 	tx := postgres.NewTxManager(pool(t))
 	ms, ps := meeting.NewPGStore(tx), participant.NewPGStore(tx)
-	msvc := meeting.NewService(ms, nil, tx, nil, meeting.Config{})
+	msvc := meeting.NewService(ms, nil, tx, plainHasher{}, meeting.Config{})
+	noLimit := func(context.Context, string) error { return nil }
 	svc := participant.NewService(participant.Deps{
-		Store: ps, Meetings: msvc, Notifier: notifier{}, Tx: tx,
-		PasswordLimit: func(context.Context, string) error { return nil },
+		Store: ps, Meetings: msvc, Notifier: notifier{}, Tx: tx, Passwords: plainHasher{},
+		PasswordLimit: noLimit, PasswordNetLimit: noLimit,
+		PasswordFailures: participant.FailureBudget{
+			Record: func(context.Context, string) {}, Exceeded: func(context.Context, string) bool { return false },
+		},
 	})
 	seats := participant.NewSeats(participant.SeatDeps{
 		Store: ps, Meetings: msvc, Rooms: noopRooms{}, Signer: signer{}, Tx: tx, LeaseTTL: time.Minute,
@@ -257,5 +271,49 @@ func TestExpiredMeetingsAreInvisible(t *testing.T) {
 	}
 	if _, err := e.svc.Lookup(context.Background(), m.Code); err == nil {
 		t.Fatal("expired meeting must look like an unknown one before the worker runs")
+	}
+}
+
+// TestPasswordChangesAreAuditedAndReprompt covers the real SQL for host
+// password changes: the new audit actions pass the CHECK constraint,
+// password_changed_at is stamped, removal clears the hash, and a guest who
+// left before a change is asked again on return (ADR-020).
+func TestPasswordChangesAreAuditedAndReprompt(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.createMeeting(t, false)
+	guest := e.join(t, m, 5)
+	if err := e.parts.Leave(ctx, guest); err != nil {
+		t.Fatal(err)
+	}
+	pw := "brand-new-password"
+	got, err := e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &pw})
+	if err != nil || got.PasswordHash != "plain:"+pw || got.PasswordChangedAt.IsZero() {
+		t.Fatalf("set: %v / %+v", err, got)
+	}
+	_, err = e.parts.Join(ctx, participant.JoinInput{Code: m.Code, Session: &guest, Origin: []byte{5}})
+	if e, _ := apperr.As(err); e == nil || e.Code != "password_required" {
+		t.Fatalf("returning guest not asked for the new password: %v", err)
+	}
+	res, err := e.parts.Join(ctx, participant.JoinInput{Code: m.Code, Session: &guest, Origin: []byte{5}, Password: pw})
+	if err != nil || res.Participant.Status != access.StatusAdmitted {
+		t.Fatalf("returning guest with the new password: %v / %v", err, res.Participant.Status)
+	}
+	none := ""
+	if got, err = e.svc.UpdateSettings(ctx, m.ID, guest.ParticipantID, meeting.Settings{Password: &none}); err != nil || got.RequiresPassword() {
+		t.Fatalf("remove: %v / %+v", err, got)
+	}
+	var actions []string
+	rows, err := e.tx.Conn(ctx).Query(ctx, "SELECT action FROM moderation_events WHERE meeting_id = $1 ORDER BY id", m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var a string
+		_ = rows.Scan(&a)
+		actions = append(actions, a)
+	}
+	if !slices.Contains(actions, "password_set") || !slices.Contains(actions, "password_cleared") {
+		t.Fatalf("audit actions = %v", actions)
 	}
 }

@@ -12,18 +12,50 @@ import (
 type Settings struct {
 	Locked      *bool
 	WaitingRoom *bool
+	// Password is the host's plaintext: non-empty sets or replaces the
+	// password, "" removes it. It never reaches the store unhashed.
+	Password *string
 }
 
 // Empty reports whether no field is set.
-func (s Settings) Empty() bool { return s.Locked == nil && s.WaitingRoom == nil }
+func (s Settings) Empty() bool { return s.Locked == nil && s.WaitingRoom == nil && s.Password == nil }
 
-// UpdateSettings applies host settings and records an audit event in the same
-// statement. Authorization is the caller's (moderation) responsibility.
+// storedSettings is what the store writes: a password change as its hash.
+type storedSettings struct {
+	Locked         *bool
+	WaitingRoom    *bool
+	ChangePassword bool
+	PasswordHash   string // "" with ChangePassword removes the password
+}
+
+// UpdateSettings applies host settings and records audit events in the same
+// transaction. Authorization is the caller's (moderation) responsibility.
+// argon2 runs before the transaction, so the meeting row is never locked
+// while hashing (ADR-020).
 func (s *Service) UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID, in Settings) (Meeting, error) {
 	if in.Empty() {
 		return Meeting{}, apperr.New(apperr.KindInvalid, "empty_update", "Nothing to update.")
 	}
-	return s.store.UpdateSettings(ctx, meetingID, actor, in)
+	stored := storedSettings{Locked: in.Locked, WaitingRoom: in.WaitingRoom}
+	if in.Password != nil {
+		hash, err := s.newPasswordHash(ctx, *in.Password)
+		if err != nil {
+			return Meeting{}, err
+		}
+		stored.ChangePassword, stored.PasswordHash = true, hash
+	}
+	return s.store.UpdateSettings(ctx, meetingID, actor, stored)
+}
+
+// newPasswordHash validates and hashes a new password; "" means none.
+func (s *Service) newPasswordHash(ctx context.Context, pw string) (string, error) {
+	if pw == "" {
+		return "", nil
+	}
+	if !ValidPassword(pw) {
+		return "", errInvalidPassword
+	}
+	return s.hasher.Hash(ctx, pw)
 }
 
 // End ends the meeting for everyone. It reports false if it had already ended.

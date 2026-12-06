@@ -29,6 +29,9 @@ type Store interface {
 type MeetingLock struct {
 	Locked      bool
 	WaitingRoom bool
+	// PasswordHash is re-read under the lock so a join verified against an
+	// older password cannot commit after the host changes it (ADR-020).
+	PasswordHash string
 }
 
 // NewParticipant is the data needed to insert a participant.
@@ -76,6 +79,12 @@ type Transactor interface {
 // RateCheck consumes one unit of a rate-limit policy for key.
 type RateCheck func(ctx context.Context, key string) error
 
+// FailureBudget counts events against a budget without blocking them.
+type FailureBudget struct {
+	Record   func(ctx context.Context, key string)
+	Exceeded func(ctx context.Context, key string) bool
+}
+
 // Deps groups the membership service dependencies.
 type Deps struct {
 	Store         Store
@@ -83,7 +92,13 @@ type Deps struct {
 	Notifier      Notifier
 	Passwords     PasswordVerifier
 	Tx            Transactor
-	PasswordLimit RateCheck
+	PasswordLimit RateCheck // per address and meeting, before argon2
+	// PasswordNetLimit is per network (IPv4 address or IPv6 /48) across all
+	// meetings, so rotating addresses inside one allocation does not help.
+	PasswordNetLimit RateCheck
+	// PasswordFailures counts wrong passwords per meeting from anyone. Once
+	// spent, a correct password is sent to the waiting room (SP9-1).
+	PasswordFailures FailureBudget
 }
 
 // Service implements joining, the waiting room and moderation state changes.

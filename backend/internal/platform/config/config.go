@@ -54,6 +54,8 @@ type Meeting struct {
 type Limits struct {
 	General, Create, Lookup, JoinIP, JoinMeeting, Password Rate
 	Token, Chat, ChatMeeting, Moderation                   Rate
+	// Password brute-force controls (SP9-1, ADR-020).
+	PasswordNet, PasswordFailures, PasswordChange Rate
 }
 
 // Breaker holds circuit-breaker settings shared by the LiveKit breakers.
@@ -140,11 +142,20 @@ func loadLimits(r *reader) Limits {
 		Lookup:      r.rate("RATE_LIMIT_LOOKUP", "30/m"),
 		JoinIP:      r.rate("RATE_LIMIT_JOIN_IP", "10/m"),
 		JoinMeeting: r.rate("RATE_LIMIT_JOIN_MEETING", "5/m"),
-		Password:    r.rate("RATE_LIMIT_PASSWORD", "5/15m"),
-		Token:       r.rate("RATE_LIMIT_TOKEN", "6/m"),
-		Chat:        r.rate("RATE_LIMIT_CHAT", "20/10s"),
-		ChatMeeting: r.rate("RATE_LIMIT_CHAT_MEETING", "10/s"),
-		Moderation:  r.rate("RATE_LIMIT_MODERATION", "60/m"),
+		// Correct attempts count too (no refund), so the per-address budget
+		// leaves room for a few colleagues behind one NAT.
+		Password: r.rate("RATE_LIMIT_PASSWORD", "10/15m"),
+		// Per network (IPv4 address or IPv6 /48), across all meetings.
+		PasswordNet: r.rate("RATE_LIMIT_PASSWORD_NET", "30/h"),
+		// Wrong passwords per meeting from anyone; beyond it, a correct
+		// password lands in the waiting room instead of the meeting.
+		PasswordFailures: r.rate("RATE_LIMIT_PASSWORD_FAILURES", "30/h"),
+		// Host password changes (argon2 work), per session and per address.
+		PasswordChange: r.rate("RATE_LIMIT_PASSWORD_CHANGE", "5/10m"),
+		Token:          r.rate("RATE_LIMIT_TOKEN", "6/m"),
+		Chat:           r.rate("RATE_LIMIT_CHAT", "20/10s"),
+		ChatMeeting:    r.rate("RATE_LIMIT_CHAT_MEETING", "10/s"),
+		Moderation:     r.rate("RATE_LIMIT_MODERATION", "60/m"),
 	}
 }
 

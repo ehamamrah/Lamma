@@ -92,8 +92,13 @@ func (l *Limiter) Allow(ctx context.Context, p Policy, key string) error {
 func (l *Limiter) allowRedis(ctx context.Context, p Policy, id string) (*redis_rate.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, redisBudget)
 	defer cancel()
-	limit := redis_rate.Limit{Rate: p.Rate.Count, Burst: p.Rate.Count, Period: p.Rate.Period}
-	return l.gcra.Allow(ctx, "rl:"+p.Name+":"+id, limit)
+	return l.gcra.Allow(ctx, redisKey(p, id), gcraLimit(p))
+}
+
+func redisKey(p Policy, id string) string { return "rl:" + p.Name + ":" + id }
+
+func gcraLimit(p Policy) redis_rate.Limit {
+	return redis_rate.Limit{Rate: p.Rate.Count, Burst: p.Rate.Count, Period: p.Rate.Period}
 }
 
 func (l *Limiter) hashKey(policy, key string) string {
@@ -157,6 +162,37 @@ type Check func(ctx context.Context, key string) error
 // For binds a policy, for injection into services.
 func (l *Limiter) For(p Policy) Check {
 	return func(ctx context.Context, key string) error { return l.Allow(ctx, p, key) }
+}
+
+// Exceeded reports, without consuming anything, whether key has used up p.
+// When Redis cannot answer it reports p.FailClosed: a fail-closed budget
+// is treated as spent.
+func (l *Limiter) Exceeded(ctx context.Context, p Policy, key string) bool {
+	if time.Now().UnixNano() < l.skipUntil.Load() {
+		return p.FailClosed
+	}
+	ctx, cancel := context.WithTimeout(ctx, redisBudget)
+	defer cancel()
+	res, err := l.gcra.AllowN(ctx, redisKey(p, l.hashKey(p.Name, key)), gcraLimit(p), 0)
+	if err != nil {
+		return p.FailClosed
+	}
+	return res.Remaining < 1 // spent: the next event would not fit
+}
+
+// Budget counts events (such as failures) against a policy and reports
+// when it is spent; it never blocks the event itself.
+type Budget struct {
+	Record   func(ctx context.Context, key string)
+	Exceeded func(ctx context.Context, key string) bool
+}
+
+// BudgetFor binds p as a Budget, for injection into services.
+func (l *Limiter) BudgetFor(p Policy) Budget {
+	return Budget{
+		Record:   func(ctx context.Context, key string) { _ = l.Allow(ctx, p, key) },
+		Exceeded: func(ctx context.Context, key string) bool { return l.Exceeded(ctx, p, key) },
+	}
 }
 
 // KeyFunc derives the limit key from a request; "" skips limiting.

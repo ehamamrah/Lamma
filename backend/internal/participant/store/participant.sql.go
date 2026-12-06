@@ -386,24 +386,34 @@ func (q *Queries) ListFreshWaiting(ctx context.Context, meetingID uuid.UUID) ([]
 }
 
 const lockMeeting = `-- name: LockMeeting :one
-SELECT id, locked, waiting_room
+SELECT id, locked, waiting_room, password_hash, password_changed_at
 FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 FOR SHARE
 `
 
 type LockMeetingRow struct {
-	ID          uuid.UUID
-	Locked      bool
-	WaitingRoom bool
+	ID                uuid.UUID
+	Locked            bool
+	WaitingRoom       bool
+	PasswordHash      *string
+	PasswordChangedAt *time.Time
 }
 
 // FOR SHARE: joins run side by side, while a host's settings UPDATE waits
 // for in-flight joins and they wait for it (PLAN.md §6 Transactions).
+// password_hash is re-read here so a join verified against an older
+// password cannot commit after the host changes it.
 func (q *Queries) LockMeeting(ctx context.Context, id uuid.UUID) (LockMeetingRow, error) {
 	row := q.db.QueryRow(ctx, lockMeeting, id)
 	var i LockMeetingRow
-	err := row.Scan(&i.ID, &i.Locked, &i.WaitingRoom)
+	err := row.Scan(
+		&i.ID,
+		&i.Locked,
+		&i.WaitingRoom,
+		&i.PasswordHash,
+		&i.PasswordChangedAt,
+	)
 	return i, err
 }
 

@@ -14,6 +14,7 @@ import (
 type fakeStore struct {
 	inserted   []Meeting
 	collisions int
+	settings   []storedSettings
 }
 
 func (f *fakeStore) Insert(_ context.Context, m Meeting) error {
@@ -27,8 +28,9 @@ func (f *fakeStore) Insert(_ context.Context, m Meeting) error {
 func (f *fakeStore) GetOpenByCode(context.Context, string) (Meeting, error) {
 	return Meeting{}, apperr.ErrNotFound
 }
-func (f *fakeStore) UpdateSettings(context.Context, uuid.UUID, uuid.UUID, Settings) (Meeting, error) {
-	return Meeting{}, nil
+func (f *fakeStore) UpdateSettings(_ context.Context, _, _ uuid.UUID, s storedSettings) (Meeting, error) {
+	f.settings = append(f.settings, s)
+	return Meeting{PasswordHash: s.PasswordHash}, nil
 }
 func (f *fakeStore) End(context.Context, uuid.UUID, *uuid.UUID) (bool, error) { return true, nil }
 func (f *fakeStore) GetOpenByID(context.Context, uuid.UUID) (Meeting, error)  { return Meeting{}, nil }
@@ -66,11 +68,12 @@ func TestCreateValidation(t *testing.T) {
 		wantCode string
 	}{
 		{"ok minimal", CreateInput{DisplayName: "Ann"}, ""},
-		{"ok with password", CreateInput{DisplayName: "Ann", Password: "12345678"}, ""},
+		{"ok with password", CreateInput{DisplayName: "Ann", Password: "1234567890"}, ""},
 		{"empty name", CreateInput{DisplayName: "  "}, "invalid_display_name"},
 		{"name too long", CreateInput{DisplayName: strings.Repeat("a", 41)}, "invalid_display_name"},
 		{"title too long", CreateInput{DisplayName: "A", Title: strings.Repeat("t", 121)}, "invalid_title"},
-		{"short password", CreateInput{DisplayName: "A", Password: "1234567"}, "invalid_password"},
+		{"short password", CreateInput{DisplayName: "A", Password: "123456789"}, "invalid_password"},
+		{"long password", CreateInput{DisplayName: "A", Password: strings.Repeat("p", 65)}, "invalid_password"},
 		{"too short ttl", CreateInput{DisplayName: "A", ExpiresIn: time.Minute}, "invalid_expiry"},
 		{"too long ttl", CreateInput{DisplayName: "A", ExpiresIn: 72 * time.Hour}, "invalid_expiry"},
 	}
@@ -89,11 +92,11 @@ func TestCreateValidation(t *testing.T) {
 
 func TestCreateHashesPasswordAndRegistersHost(t *testing.T) {
 	store, hosts := &fakeStore{}, &fakeHosts{}
-	out, err := newService(store, hosts).Create(context.Background(), CreateInput{DisplayName: "Ann", Password: "12345678"})
+	out, err := newService(store, hosts).Create(context.Background(), CreateInput{DisplayName: "Ann", Password: "1234567890"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.inserted[0].PasswordHash != "hashed:12345678" || hosts.calls != 1 || out.Host.Token == "" {
+	if store.inserted[0].PasswordHash != "hashed:1234567890" || hosts.calls != 1 || out.Host.Token == "" {
 		t.Fatalf("unexpected result: %+v %+v", store.inserted[0], out)
 	}
 	if !ValidCode(out.Meeting.Code) {
@@ -109,6 +112,38 @@ func TestCreateRetriesCodeCollisions(t *testing.T) {
 	store = &fakeStore{collisions: 3}
 	if _, err := newService(store, &fakeHosts{}).Create(context.Background(), CreateInput{DisplayName: "A"}); err == nil {
 		t.Fatal("retries must be bounded")
+	}
+}
+
+func TestUpdateSettingsPassword(t *testing.T) {
+	ptr := func(s string) *string { return &s }
+	tests := []struct {
+		name     string
+		password *string
+		wantCode string
+		want     storedSettings
+	}{
+		{"set is hashed before the store", ptr("correct-horse"), "",
+			storedSettings{ChangePassword: true, PasswordHash: "hashed:correct-horse"}},
+		{"empty removes", ptr(""), "", storedSettings{ChangePassword: true}},
+		{"too short", ptr("short"), "invalid_password", storedSettings{}},
+		{"too long", ptr(strings.Repeat("p", 65)), "invalid_password", storedSettings{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &fakeStore{}
+			_, err := newService(store, &fakeHosts{}).UpdateSettings(context.Background(), uuid.New(), uuid.New(),
+				Settings{Password: tt.password})
+			if appErr, _ := apperr.As(err); tt.wantCode != "" {
+				if appErr == nil || appErr.Code != tt.wantCode || len(store.settings) != 0 {
+					t.Fatalf("got %v (store calls %d), want %s", err, len(store.settings), tt.wantCode)
+				}
+				return
+			}
+			if err != nil || len(store.settings) != 1 || store.settings[0] != tt.want {
+				t.Fatalf("err %v, stored %+v, want %+v", err, store.settings, tt.want)
+			}
+		})
 	}
 }
 

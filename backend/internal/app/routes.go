@@ -16,9 +16,14 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/realtime"
 )
 
-// policySet names every rate-limit policy (PLAN.md §10).
+// policySet names every rate-limit policy (PLAN.md §10), grouped by concern.
 type policySet struct {
-	create, lookup, joinIP, joinMeeting, password, token, chat, chatMeeting, moderation ratelimit.Policy
+	create, lookup, joinIP, joinMeeting, token, chat, chatMeeting, moderation ratelimit.Policy
+	// Meeting passwords (ADR-020): all fail-closed.
+	password         ratelimit.Policy // per address and meeting
+	passwordNet      ratelimit.Policy // per network (IPv6 /48), all meetings
+	passwordFailures ratelimit.Policy // wrong passwords per meeting (a budget)
+	passwordChange   ratelimit.Policy // host changes, per session and address
 }
 
 func (c *container) policies() policySet {
@@ -31,7 +36,9 @@ func (c *container) policies() policySet {
 		joinIP: p("join_ip", l.JoinIP, false), joinMeeting: p("join_meeting", l.JoinMeeting, false),
 		password: p("password", l.Password, true), token: p("token", l.Token, false),
 		chat: p("chat", l.Chat, false), chatMeeting: p("chat_meeting", l.ChatMeeting, false),
-		moderation: p("moderation", l.Moderation, false),
+		moderation:  p("moderation", l.Moderation, false),
+		passwordNet: p("password_net", l.PasswordNet, true), passwordFailures: p("password_failures", l.PasswordFailures, true),
+		passwordChange: p("password_change", l.PasswordChange, true),
 	}
 }
 
@@ -74,10 +81,24 @@ func (c *container) routes() routes {
 			meetingH.Routes, partH.Routes,
 			admission.NewHandler(c.hub, c.parts).Routes,
 			chat.NewHandler(c.chat, c.limit(pol.chat, bySession)).Routes,
-			moderation.NewHandler(c.moderation, c.limit(pol.moderation, bySession)).Routes,
+			moderation.NewHandler(c.moderation, c.limit(pol.moderation, bySession),
+				c.passwordChangeCheck(pol.passwordChange)).Routes,
 		},
 		internal: c.internalRoutes,
 		resolver: access.NewResolver(c.tx),
+	}
+}
+
+// passwordChangeCheck charges a host password change to both the session
+// and the address: host sessions are cheap to create, and each change costs
+// an argon2 slot that joiners also need (SP9-3).
+func (c *container) passwordChangeCheck(p ratelimit.Policy) moderation.RequestCheck {
+	check := c.limiter.For(p)
+	return func(r *http.Request) error {
+		if err := check(r.Context(), "session|"+bySession(r)); err != nil {
+			return err
+		}
+		return check(r.Context(), "ip|"+ratelimit.ByIP(r))
 	}
 }
 

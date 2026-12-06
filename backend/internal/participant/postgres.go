@@ -35,7 +35,11 @@ func (s *PGStore) LockMeeting(ctx context.Context, meetingID uuid.UUID) (Meeting
 	if err != nil {
 		return MeetingLock{}, fmt.Errorf("lock meeting: %w", err)
 	}
-	return MeetingLock{Locked: row.Locked, WaitingRoom: row.WaitingRoom}, nil
+	hash := ""
+	if row.PasswordHash != nil {
+		hash = *row.PasswordHash
+	}
+	return MeetingLock{Locked: row.Locked, WaitingRoom: row.WaitingRoom, PasswordHash: hash}, nil
 }
 
 // Insert creates a participant with a fresh UUIDv7.
@@ -182,7 +186,7 @@ func toParticipant(row store.Participant, err error) (Participant, error) {
 	return Participant{
 		ID: row.ID, MeetingID: row.MeetingID, DisplayName: row.DisplayName,
 		Role: access.Role(row.Role), Status: access.Status(row.Status), StatusAt: row.StatusAt,
-		InRoom: row.InRoom, OriginHash: row.OriginHash,
+		InRoom: row.InRoom, OriginHash: row.OriginHash, CreatedAt: row.CreatedAt,
 	}, nil
 }
 

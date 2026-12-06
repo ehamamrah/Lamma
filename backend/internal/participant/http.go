@@ -95,7 +95,7 @@ func (h *Handler) joinInput(r *http.Request, req joinRequest) JoinInput {
 	addr := clientip.FromContext(r.Context())
 	in := JoinInput{
 		Code: chi.URLParam(r, "code"), DisplayName: req.DisplayName, Password: req.Password,
-		Origin: clientip.Hash(h.cfg.OriginHashKey, addr), IPKey: clientip.Key(addr),
+		Origin: clientip.Hash(h.cfg.OriginHashKey, addr), IPKey: clientip.Key(addr), NetKey: clientip.NetKey(addr),
 	}
 	if p, ok := access.FromContext(r.Context()); ok {
 		in.Session = &p

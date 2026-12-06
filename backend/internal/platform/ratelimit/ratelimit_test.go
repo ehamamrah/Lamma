@@ -138,6 +138,30 @@ func TestFallbackDroppedWhenRedisRecovers(t *testing.T) {
 	}
 }
 
+func TestBudgetCountsWithoutBlocking(t *testing.T) {
+	l, mr := newTestLimiter(t)
+	p := Policy{Name: "fail", Rate: config.Rate{Count: 3, Period: time.Hour}, FailClosed: true}
+	b := l.BudgetFor(p)
+	ctx := context.Background()
+	for i := range 3 {
+		if b.Exceeded(ctx, "m") {
+			t.Fatalf("exceeded after %d events, budget is 3", i)
+		}
+		b.Record(ctx, "m")
+	}
+	if !b.Exceeded(ctx, "m") {
+		t.Fatal("budget of 3 not reported spent after 3 events")
+	}
+	if b.Exceeded(ctx, "other") {
+		t.Fatal("budgets are per key")
+	}
+	mr.Close()
+	l.skipUntil.Store(0)
+	if !b.Exceeded(ctx, "other") {
+		t.Fatal("a fail-closed budget must read as spent when Redis is down")
+	}
+}
+
 // A client hanging up must not push the limiter into degraded mode (final review SP6-1).
 func TestCancelledCallerDoesNotDegradeLimiter(t *testing.T) {
 	l, _ := newTestLimiter(t)

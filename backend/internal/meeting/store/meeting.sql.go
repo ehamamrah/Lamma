@@ -142,7 +142,7 @@ func (q *Queries) ExpireMeetings(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const getOpenMeetingByCode = `-- name: GetOpenMeetingByCode :one
-SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after FROM meetings
+SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at FROM meetings
 WHERE code = $1 AND status = 'active' AND expires_at > now()
 `
 
@@ -165,12 +165,13 @@ func (q *Queries) GetOpenMeetingByCode(ctx context.Context, code string) (Meetin
 		&i.RoomClosedAt,
 		&i.ReconcileAfter,
 		&i.SweepAfter,
+		&i.PasswordChangedAt,
 	)
 	return i, err
 }
 
 const getOpenMeetingByID = `-- name: GetOpenMeetingByID :one
-SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after FROM meetings
+SELECT id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 `
 
@@ -192,6 +193,7 @@ func (q *Queries) GetOpenMeetingByID(ctx context.Context, id uuid.UUID) (Meeting
 		&i.RoomClosedAt,
 		&i.ReconcileAfter,
 		&i.SweepAfter,
+		&i.PasswordChangedAt,
 	)
 	return i, err
 }
@@ -316,19 +318,32 @@ func (q *Queries) ReopenRoomForClosing(ctx context.Context, id uuid.UUID) error 
 const updateMeetingSettings = `-- name: UpdateMeetingSettings :one
 UPDATE meetings
 SET locked       = coalesce($2, locked),
-    waiting_room = coalesce($3, waiting_room)
+    waiting_room = coalesce($3, waiting_room),
+    password_hash = CASE WHEN $4::bool
+                      THEN nullif($5::text, '') ELSE password_hash END,
+    password_changed_at = CASE WHEN $4::bool
+                            THEN now() ELSE password_changed_at END
 WHERE id = $1 AND status = 'active' AND expires_at > now()
-RETURNING id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after
+RETURNING id, code, title, password_hash, waiting_room, locked, status, created_at, expires_at, ended_at, room_created_at, room_closed_at, reconcile_after, sweep_after, password_changed_at
 `
 
 type UpdateMeetingSettingsParams struct {
-	ID          uuid.UUID
-	Locked      pgtype.Bool
-	WaitingRoom pgtype.Bool
+	ID             uuid.UUID
+	Locked         pgtype.Bool
+	WaitingRoom    pgtype.Bool
+	ChangePassword bool
+	PasswordHash   string
 }
 
+// change_password: password_hash becomes the given hash (” removes it).
 func (q *Queries) UpdateMeetingSettings(ctx context.Context, arg UpdateMeetingSettingsParams) (Meeting, error) {
-	row := q.db.QueryRow(ctx, updateMeetingSettings, arg.ID, arg.Locked, arg.WaitingRoom)
+	row := q.db.QueryRow(ctx, updateMeetingSettings,
+		arg.ID,
+		arg.Locked,
+		arg.WaitingRoom,
+		arg.ChangePassword,
+		arg.PasswordHash,
+	)
 	var i Meeting
 	err := row.Scan(
 		&i.ID,
@@ -345,6 +360,7 @@ func (q *Queries) UpdateMeetingSettings(ctx context.Context, arg UpdateMeetingSe
 		&i.RoomClosedAt,
 		&i.ReconcileAfter,
 		&i.SweepAfter,
+		&i.PasswordChangedAt,
 	)
 	return i, err
 }

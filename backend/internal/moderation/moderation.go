@@ -133,7 +133,8 @@ func (s *Service) Mute(ctx context.Context, pr access.Principal, target uuid.UUI
 	return s.parts.RecordMute(ctx, pr.MeetingID, pr.ParticipantID, target)
 }
 
-// UpdateSettings locks/unlocks the meeting or toggles the waiting room.
+// UpdateSettings locks/unlocks the meeting, toggles the waiting room, or
+// sets, changes or removes the password.
 func (s *Service) UpdateSettings(ctx context.Context, pr access.Principal, in meeting.Settings) (meeting.Meeting, error) {
 	if err := authorize(pr, access.ActionModerate); err != nil {
 		return meeting.Meeting{}, err

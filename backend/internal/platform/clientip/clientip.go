@@ -78,6 +78,17 @@ func Key(addr netip.Addr) string {
 	return addr.String()
 }
 
+// NetKey is a coarser identity for budgets one attacker could otherwise
+// multiply by address rotation: the IPv4 address, or the IPv6 /48 (a single
+// customer allocation holds 65,536 /64s).
+func NetKey(addr netip.Addr) string {
+	if addr.Is6() {
+		p, _ := addr.Prefix(48)
+		return p.String()
+	}
+	return addr.String()
+}
+
 // Hash returns an HMAC of the client key so no raw IPs are persisted.
 func Hash(secret []byte, addr netip.Addr) []byte {
 	mac := hmac.New(sha256.New, secret)

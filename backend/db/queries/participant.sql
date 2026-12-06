@@ -1,7 +1,9 @@
 -- name: LockMeeting :one
 -- FOR SHARE: joins run side by side, while a host's settings UPDATE waits
 -- for in-flight joins and they wait for it (PLAN.md §6 Transactions).
-SELECT id, locked, waiting_room
+-- password_hash is re-read here so a join verified against an older
+-- password cannot commit after the host changes it.
+SELECT id, locked, waiting_room, password_hash, password_changed_at
 FROM meetings
 WHERE id = $1 AND status = 'active' AND expires_at > now()
 FOR SHARE;

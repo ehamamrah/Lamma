@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -17,7 +16,7 @@ type Store interface {
 	Insert(ctx context.Context, m Meeting) error // ErrCodeTaken on collision
 	GetOpenByCode(ctx context.Context, code string) (Meeting, error)
 	GetOpenByID(ctx context.Context, id uuid.UUID) (Meeting, error)
-	UpdateSettings(ctx context.Context, id, actor uuid.UUID, s Settings) (Meeting, error)
+	UpdateSettings(ctx context.Context, id, actor uuid.UUID, s storedSettings) (Meeting, error)
 	End(ctx context.Context, id uuid.UUID, actor *uuid.UUID) (bool, error)
 	RoomStore
 }
@@ -137,7 +136,7 @@ func (s *Service) validate(in CreateInput) (name, title string, ttl time.Duratio
 	if !ok {
 		return "", "", 0, errInvalidTitle
 	}
-	if n := utf8.RuneCountInString(in.Password); in.Password != "" && (n < 8 || n > 64) {
+	if in.Password != "" && !ValidPassword(in.Password) {
 		return "", "", 0, errInvalidPassword
 	}
 	ttl = in.ExpiresIn
@@ -151,10 +150,7 @@ func (s *Service) validate(in CreateInput) (name, title string, ttl time.Duratio
 }
 
 func (s *Service) hashPassword(ctx context.Context, pw string) (string, error) {
-	if pw == "" {
-		return "", nil
-	}
-	return s.hasher.Hash(ctx, pw)
+	return s.newPasswordHash(ctx, pw)
 }
 
 // insertWithFreshCode retries on the (astronomically rare) code collision.

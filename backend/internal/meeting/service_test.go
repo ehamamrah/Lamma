@@ -137,7 +137,7 @@ func TestUpdateSettingsPassword(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &fakeStore{}
 			_, err := newService(store, &fakeHosts{}).UpdateSettings(context.Background(), uuid.New(), uuid.New(),
-				Settings{Password: tt.password})
+				Settings{Password: tt.password}, nil)
 			if appErr, _ := apperr.As(err); tt.wantCode != "" {
 				if appErr == nil || appErr.Code != tt.wantCode || len(store.settings) != 0 {
 					t.Fatalf("got %v (store calls %d), want %s", err, len(store.settings), tt.wantCode)

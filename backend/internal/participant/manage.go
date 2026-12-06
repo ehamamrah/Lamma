@@ -63,16 +63,17 @@ func (s *Service) DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID
 	return len(ids), nil
 }
 
-// RequireReverify runs after a host sets a new password: guests who are not
-// connected (admitted with a closed tab, or waiting) must give the new one to
-// come back; waiting screens are told they are out.
-func (s *Service) RequireReverify(ctx context.Context, meetingID uuid.UUID) error {
-	ids, err := s.d.Store.RequireReverify(ctx, meetingID)
-	if err != nil {
-		return err
-	}
+// RequireReverify runs in the host's password-change transaction: guests who
+// are not connected (admitted with a closed tab, or waiting) must give the
+// new password to come back. It returns their IDs; the caller passes them to
+// NotifyLeft after commit, so waiting screens are told they are out.
+func (s *Service) RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	return s.d.Store.RequireReverify(ctx, meetingID)
+}
+
+// NotifyLeft tells waiting screens the given participants are out (after commit).
+func (s *Service) NotifyLeft(ctx context.Context, ids []uuid.UUID) {
 	s.d.Notifier.Decided(context.WithoutCancel(ctx), access.StatusLeft, ids...)
-	return nil
 }
 
 // Remove revokes a guest's session in a single guarded statement (hosts can

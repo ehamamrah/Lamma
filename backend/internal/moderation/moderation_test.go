@@ -14,7 +14,10 @@ import (
 	"github.com/ehamamrah/lamma/backend/internal/platform/apperr"
 )
 
-type fakeParts struct{ removed, admitted, reverified int }
+type fakeParts struct {
+	removed, admitted, reverified, notified int
+	reverifyErr                             error
+}
 
 func (f *fakeParts) Admit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
 	f.admitted++
@@ -30,14 +33,20 @@ func (f *fakeParts) ListWaiting(context.Context, uuid.UUID) ([]participant.Parti
 	return nil, nil
 }
 func (f *fakeParts) RecordMute(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error { return nil }
-func (f *fakeParts) RequireReverify(context.Context, uuid.UUID) error {
+func (f *fakeParts) RequireReverify(context.Context, uuid.UUID) ([]uuid.UUID, error) {
 	f.reverified++
-	return nil
+	return nil, f.reverifyErr
 }
+func (f *fakeParts) NotifyLeft(context.Context, []uuid.UUID) { f.notified++ }
 
 type fakeMeetings struct{ closed bool }
 
-func (f *fakeMeetings) UpdateSettings(context.Context, uuid.UUID, uuid.UUID, meeting.Settings) (meeting.Meeting, error) {
+func (f *fakeMeetings) UpdateSettings(ctx context.Context, _, _ uuid.UUID, _ meeting.Settings,
+	alsoInTx func(context.Context) error,
+) (meeting.Meeting, error) {
+	if alsoInTx != nil {
+		return meeting.Meeting{}, alsoInTx(ctx)
+	}
 	return meeting.Meeting{}, nil
 }
 func (f *fakeMeetings) End(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return true, nil }
@@ -132,9 +141,23 @@ func TestNewPasswordRequiresReverify(t *testing.T) {
 			if _, err := svc.UpdateSettings(context.Background(), principal(access.RoleHost), tt.in); err != nil {
 				t.Fatal(err)
 			}
-			if parts.reverified != tt.want {
-				t.Fatalf("reverify calls = %d, want %d", parts.reverified, tt.want)
+			if parts.reverified != tt.want || parts.notified != tt.want {
+				t.Fatalf("reverify=%d notify=%d, want %d", parts.reverified, parts.notified, tt.want)
 			}
 		})
+	}
+}
+
+// Review A6: if revoking disconnected guests fails, the password change must
+// fail with it (one transaction) and nobody is notified.
+func TestReverifyFailureFailsPasswordChange(t *testing.T) {
+	pw := "brand-new-pass"
+	parts := &fakeParts{reverifyErr: errors.New("db down")}
+	svc := NewService(parts, &fakeMeetings{}, fakeRoom{}, fakeChat{}, time.Second)
+	if _, err := svc.UpdateSettings(context.Background(), principal(access.RoleHost), meeting.Settings{Password: &pw}); err == nil {
+		t.Fatal("password change succeeded although reverify failed")
+	}
+	if parts.notified != 0 {
+		t.Fatal("waiters notified for a change that did not commit")
 	}
 }

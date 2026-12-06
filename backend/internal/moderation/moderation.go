@@ -25,12 +25,14 @@ type Participants interface {
 	DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID) (int, error)
 	ListWaiting(ctx context.Context, meetingID uuid.UUID) ([]participant.Participant, error)
 	RecordMute(ctx context.Context, meetingID, actor, target uuid.UUID) error
-	RequireReverify(ctx context.Context, meetingID uuid.UUID) error
+	RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error)
+	NotifyLeft(ctx context.Context, ids []uuid.UUID)
 }
 
 // Meetings is implemented by the meeting module.
 type Meetings interface {
-	UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID, s meeting.Settings) (meeting.Meeting, error)
+	UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID, s meeting.Settings,
+		alsoInTx func(ctx context.Context) error) (meeting.Meeting, error)
 	End(ctx context.Context, meetingID, actor uuid.UUID) (bool, error)
 	MarkRoomClosed(ctx context.Context, id uuid.UUID) error
 }
@@ -140,12 +142,21 @@ func (s *Service) UpdateSettings(ctx context.Context, pr access.Principal, in me
 	if err := authorize(pr, access.ActionModerate); err != nil {
 		return meeting.Meeting{}, err
 	}
-	m, err := s.meetings.UpdateSettings(ctx, pr.MeetingID, pr.ParticipantID, in)
-	if err != nil || in.Password == nil || *in.Password == "" {
-		return m, err
+	if in.Password == nil || *in.Password == "" {
+		return s.meetings.UpdateSettings(ctx, pr.MeetingID, pr.ParticipantID, in, nil)
 	}
 	// A new password: guests not connected right now must give it to return.
-	return m, s.parts.RequireReverify(ctx, pr.MeetingID)
+	// Both commit together, so the old password can never resume a session.
+	var out []uuid.UUID
+	m, err := s.meetings.UpdateSettings(ctx, pr.MeetingID, pr.ParticipantID, in, func(ctx context.Context) error {
+		var err error
+		out, err = s.parts.RequireReverify(ctx, pr.MeetingID)
+		return err
+	})
+	if err == nil {
+		s.parts.NotifyLeft(ctx, out)
+	}
+	return m, err
 }
 
 // End ends the meeting for everyone and closes the LiveKit room. If LiveKit

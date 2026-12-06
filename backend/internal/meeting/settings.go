@@ -31,8 +31,11 @@ type storedSettings struct {
 // UpdateSettings applies host settings and records audit events in the same
 // transaction. Authorization is the caller's (moderation) responsibility.
 // argon2 runs before the transaction, so the meeting row is never locked
-// while hashing (ADR-020).
-func (s *Service) UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID, in Settings) (Meeting, error) {
+// while hashing (ADR-020). alsoInTx, when non-nil, runs in that same
+// transaction after the update, so dependent changes commit or fail with it.
+func (s *Service) UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID, in Settings,
+	alsoInTx func(ctx context.Context) error,
+) (Meeting, error) {
 	if in.Empty() {
 		return Meeting{}, apperr.New(apperr.KindInvalid, "empty_update", "Nothing to update.")
 	}
@@ -44,7 +47,15 @@ func (s *Service) UpdateSettings(ctx context.Context, meetingID, actor uuid.UUID
 		}
 		stored.ChangePassword, stored.PasswordHash = true, hash
 	}
-	return s.store.UpdateSettings(ctx, meetingID, actor, stored)
+	var m Meeting
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		if m, err = s.store.UpdateSettings(ctx, meetingID, actor, stored); err != nil || alsoInTx == nil {
+			return err
+		}
+		return alsoInTx(ctx)
+	})
+	return m, err
 }
 
 // newPasswordHash validates and hashes a new password; "" means none.

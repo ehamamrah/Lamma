@@ -195,9 +195,11 @@ func TestRequireReverifyNotifiesWaiters(t *testing.T) {
 	ctx := context.Background()
 	waiting, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: access.StatusWaiting})
 	away, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: access.StatusAdmitted})
-	if err := h.svc.RequireReverify(ctx, m.ID); err != nil {
+	ids, err := h.svc.RequireReverify(ctx, m.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
+	h.svc.NotifyLeft(ctx, ids)
 	if h.store.byID[away.ID].Status != access.StatusLeft || h.notifier.decided[waiting.ID] != access.StatusLeft {
 		t.Fatalf("statuses: away=%v, waiting decision=%v", h.store.byID[away.ID].Status, h.notifier.decided[waiting.ID])
 	}

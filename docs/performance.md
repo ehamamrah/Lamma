@@ -9,11 +9,16 @@
 - **API hot paths:**
   - Resolving a session is one indexed query that joins the participant and
     the meeting.
-  - A token request runs about 6 indexed queries under a single meeting-row
-    lock, and calls LiveKit only when the room is not already in use.
+  - A token request takes no meeting-row lock. A guest already in the room
+    renews its lease in one statement; one who isn't yet takes an advisory
+    lock on (meeting, network) and runs the per-origin count from a partial
+    index. LiveKit is called only when nobody is in the room, and the room
+    bookkeeping writes the meeting row only on its first token.
+  - Joins share-lock the meeting row, so they run in parallel.
+  - `/me` is served from the session lookup (no second query per poll).
 - **Database:**
-  - pgx pool (20 by default), with a 5s statement timeout and a 10s idle
-    transaction timeout.
+  - pgx pool (20 by default), with a 5s statement timeout, a 1s lock
+    timeout (a 503 with `Retry-After`) and a 10s idle transaction timeout.
   - Every index matches a query pattern (PLAN §6), and partial indexes cover
     the worker scans.
   - No transaction is held open across a network call.

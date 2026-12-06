@@ -18,6 +18,13 @@ Two networks keep internet-facing services away from the data stores:
 | `lamma` (edge, `172.30.0.0/24`) | web, livekit, api | Nginx and LiveKit cannot reach Postgres or Redis |
 | `data` (`172.30.1.0/24`) | api, migrate, postgres, redis | `internal: true` in production (no route out). Dev keeps egress so test containers (`--network lamma_data`) can fetch Go modules |
 
+**IPv6 clients behind Docker:** with Docker's default `userland-proxy` and an
+IPv4-only bridge, IPv6 clients reach Nginx from the bridge gateway, so they
+would all share one rate-limit key. Before serving IPv6, set
+`"userland-proxy": false` and `"ip6tables": true` in the daemon config (or
+put a PROXY-protocol load balancer in front) and check `$remote_addr` once
+from an IPv6 client.
+
 Nginx also caps each client address at 128 app connections (64 on the RTC
 host) and 20 API requests per second (burst 80), with `keepalive_timeout 15s`.
 These are deliberately loose because an office NAT shares one address; the
@@ -132,7 +139,9 @@ Defaults are in [.env.example](../.env.example) and
 | `CORS_ALLOWED_ORIGINS` | empty | Extra allowed origins (https only in production) |
 | `MEETING_DEFAULT_TTL` / `MEETING_MAX_TTL` / `MEETING_RETENTION` | `24h` / `168h` / `168h` | Meeting lifetime and data retention |
 | `RATE_LIMIT_*` | see `.env.example` | `N/period`, e.g. `10/m`, `5/15m` |
-| `ARGON2_MAX_CONCURRENT` | CPU count | Password-hashing slots |
+| `RATE_LIMIT_PASSWORD_*` | `NET=30/h`, `FAILURES=30/h`, `CHANGE=5/10m` | Private-meeting brute-force controls (see security.md) |
+| `ARGON2_MAX_CONCURRENT` | `GOMAXPROCS` | Password-hashing slots (19 MiB each) |
+| `API_MEM_LIMIT` | `1g` | API container memory limit |
 | `BREAKER_FAILURE_THRESHOLD` / `BREAKER_OPEN_TIMEOUT` | 5 / `30s` | LiveKit circuit breakers |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Turns on trace export (host:port) |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |

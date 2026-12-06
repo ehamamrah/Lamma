@@ -69,10 +69,24 @@ Accepted risks:
 
 ## Abuse controls
 
-- **Passwords:** argon2id (19 MiB, t=2) behind a concurrency gate that
-  returns 503 when full. The attempt limit is spent before argon2 runs.
-  Passwords need at least 8 characters. There is no meeting-wide lockout,
-  so outsiders cannot lock real guests out.
+- **Passwords (private meetings, ADR-020):** argon2id (19 MiB, t=2) behind
+  a concurrency gate sized to `GOMAXPROCS` that returns 503 when full.
+  Passwords are NFC-normalised. New passwords need 10–64 characters.
+  - Every attempt spends a per-address-per-meeting unit and a per-network
+    unit (IPv4 address or IPv6 /48, across meetings) before argon2 runs.
+    Oversized input is rejected before any budget or hashing.
+  - Wrong passwords also count against a per-meeting budget. Once it is
+    spent, a correct password goes to the waiting room instead of the
+    meeting and the host is notified. There is no lockout, so outsiders
+    cannot keep real guests out, but a guessed password admits no one.
+  - Hosts can set, change or remove the password. Changes have their own
+    fail-closed budget per session and per address, are audited
+    (`password_set` / `password_cleared`, never the value) and do not remove
+    anyone admitted. A join in flight during a change fails with
+    `password_changed`; guests who left before the change must give the new
+    password to return.
+  - The title of a private meeting is hidden from callers without a session.
+    Passwords never appear in invite links, URLs or browser storage.
 - **Rate limits:** distributed limits (Redis GCRA) per IP (IPv6 grouped by
   /64), per IP per meeting, and per session. Fail-closed for creation and
   passwords; fail-open with a per-client in-memory fallback for everything
@@ -120,7 +134,13 @@ Accepted risks:
   by digest.
 - The Postgres app role cannot change the schema, and the audit log is
   append-only for it.
-- The Redis password is kept out of the process arguments.
+- The Redis password is kept out of the process arguments. The `default`
+  user is disabled; the app user cannot run `@dangerous` commands.
+- Postgres and Redis sit on a separate `data` network (internal in
+  production) that Nginx and LiveKit are not on.
+- Traces never carry the URL path (it holds the meeting code) or client
+  addresses, clients cannot force sampling, and production export uses TLS.
+- A failed session lookup is a 503, never an anonymous request.
 - `/internal` (webhooks) and `/metrics` are never exposed through Nginx.
 - The TURN relay cannot reach private or internal networks.
 - Production guards stop startup on dev or weak secrets, insecure cookies,

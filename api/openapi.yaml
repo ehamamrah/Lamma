@@ -82,7 +82,13 @@ paths:
               additionalProperties: false
               properties:
                 displayName: { type: string, minLength: 1, maxLength: 40 }
-                password: { type: string }
+                password:
+                  type: string
+                  maxLength: 64
+                  writeOnly: true
+                  description: >-
+                    Needed for private meetings, and again for a returning guest
+                    if the host changed the password after they first entered.
       responses:
         '400': { $ref: '#/components/responses/Problem' }
         '200': { $ref: '#/components/responses/ParticipantOK' }
@@ -91,11 +97,20 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ParticipantEnvelope' }
-        '401': { $ref: '#/components/responses/Problem' }
+        '401':
+          description: '`password_required` or `invalid_password`'
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: >-
+            `waiting_room_full`, or `password_changed` (the host changed the
+            password while this join was in flight: ask for it again)
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
         '429': { $ref: '#/components/responses/Problem' }
+        '503':
+          description: '`server_busy`: password hashing slots are full (Retry-After)'
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
 
   /meetings/{code}/me:
     parameters: [{ $ref: '#/components/parameters/Code' }]
@@ -281,7 +296,12 @@ paths:
     parameters: [{ $ref: '#/components/parameters/Code' }]
     patch:
       tags: [host]
-      summary: Lock/unlock or toggle the waiting room
+      summary: Lock/unlock, toggle the waiting room, or set/change/remove the password
+      description: >-
+        A password change does not remove anyone already admitted; guests who
+        left (or whose waiting entry went stale) are asked for the new one.
+        Requests that include `password` are also charged to a fail-closed
+        budget per session and per address (RATE_LIMIT_PASSWORD_CHANGE).
       requestBody:
         required: true
         content:
@@ -289,9 +309,16 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              minProperties: 1
               properties:
                 locked: { type: boolean }
                 waitingRoom: { type: boolean }
+                password:
+                  type: [string, 'null']
+                  minLength: 10
+                  maxLength: 64
+                  writeOnly: true
+                  description: 'A string sets or replaces the password; null removes it; omit to leave it unchanged.'
       responses:
         '200':
           description: Updated
@@ -302,8 +329,11 @@ paths:
                 properties:
                   locked: { type: boolean }
                   waitingRoom: { type: boolean }
+                  requiresPassword: { type: boolean }
         '400': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
 
   /meetings/{code}/end:
     parameters: [{ $ref: '#/components/parameters/Code' }]
@@ -354,7 +384,7 @@ components:
       properties:
         displayName: { type: string, minLength: 1, maxLength: 40 }
         title: { type: string, maxLength: 120 }
-        password: { type: string, minLength: 8, maxLength: 64 }
+        password: { type: string, minLength: 10, maxLength: 64, writeOnly: true, description: Makes the meeting private }
         waitingRoom: { type: boolean, default: false }
         expiresInMinutes: { type: integer, minimum: 15, description: 'Default 24h, max MEETING_MAX_TTL' }
     Meeting:
@@ -362,7 +392,7 @@ components:
       properties:
         code: { type: string }
         url: { type: string, description: Only in the create response }
-        title: { type: string }
+        title: { type: string, description: 'Empty for private meetings unless the caller has a session' }
         requiresPassword: { type: boolean }
         waitingRoom: { type: boolean }
         locked: { type: boolean }
@@ -400,4 +430,4 @@ components:
         status: { type: integer }
         code:
           type: string
-          examples: [not_found, meeting_locked, waiting_room_full, invalid_password, rate_limited, livekit_unavailable]
+          examples: [not_found, meeting_locked, waiting_room_full, password_required, invalid_password, password_changed, rate_limited, server_busy, livekit_unavailable]

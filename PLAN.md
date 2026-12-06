@@ -251,9 +251,15 @@ when `status='admitted' AND (in_room OR lease_until > now())`, claimed at
 
 ### Transactions and concurrency
 
-- **Seat claim**: `SELECT … FROM meetings WHERE id=$1 FOR UPDATE`, count the
-  origin's unconnected leases excluding the caller, set caller's `lease_until`
-  — one transaction, so concurrent requests cannot exceed the per-origin cap.
+- **Seat claim** (review BA9-1): no meeting-row lock. Guests not yet in the
+  room take `pg_advisory_xact_lock` on (meeting, origin), count the origin's
+  unconnected leases excluding the caller, and set `lease_until`, in one
+  transaction, so the per-origin cap holds while other networks never wait.
+- **Join**: the meeting row is read `FOR SHARE` (joins run side by side, a
+  host's settings UPDATE waits for in-flight joins and they for it). The
+  password hash is re-read there (ADR-020). The 50-waiter total is a soft cap.
+- **Lock waits** are bounded by `lock_timeout=1s`; a timeout is a 503 with
+  `Retry-After`, never a 500.
 - **Liveness guard**: every guard query includes `status='active' AND
   expires_at > now()` — expiry is effective immediately, not when the worker runs.
 - **Session resolve** is a read model owned by `access`: one query joining
@@ -675,6 +681,7 @@ Full ADRs go in `docs/adr/NNNN-*.md` in Phase 1 review.
 | 016 | No participant cap; host gates entry with lock / waiting room | Product requirement: anyone with the link can join | Fixed `max_participants` |
 | 017 | Reactions and whiteboard over LiveKit data messages, verified by receivers against server-signed roles | Drawing needs low latency; no new server component | Server relay (latency, load), CRDT service (overkill) |
 | 018 | Recording in the host's browser (screen capture + MediaRecorder), downloaded locally | No extra infrastructure or storage; everyone sees an indicator | LiveKit Egress (heavy service plus object storage); can be added later |
+| 020 | Hosts can set, change or remove the password mid-meeting. argon2 runs before the transaction; joins re-read the hash under the `FOR SHARE` lock and fail with `password_changed` if it moved; `meetings.password_changed_at` makes guests who left before a change give the new one. A per-meeting wrong-password budget sends even correct passwords to the waiting room once spent, plus a per-network (/48) budget | Closes the change race in one comparison, no schema epoch; brute force from rotated addresses no longer admits anyone; admitted guests are never kicked by a change (the host removes them) | Epoch columns on meetings and participants (heavier, same guarantee); hard lockout after N failures (lets outsiders lock real guests out); revoking every session on change (surprising, removes the host's guests) |
 | 019 | Camera effects in the browser: our own LiveKit `TrackProcessor` with MediaPipe tasks-vision (CPU delegate), wasm and models self-hosted under versioned `/vision/<ver>/` | One pipeline for both backgrounds and masks; video never leaves the device unprocessed; no third-party origin in the CSP (only `'wasm-unsafe-eval'` added). Models pinned by SHA-256 and downloaded at build time (the build needs Google model storage). Inference runs in a module Web Worker (one frame in flight, so its rate adapts to the device) and the page only composites, capped at a third of the main thread, so effects can't freeze the UI on slow devices | `@livekit/track-processors` (background only, older MediaPipe, can't combine with masks); loading from a CDN (CSP and privacy); server-side processing (latency, cost, sees raw video) |
 
 ### Dependency list (each justified)

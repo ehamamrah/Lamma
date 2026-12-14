@@ -6,7 +6,7 @@ import {
   RoomAudioRenderer,
   StartAudio,
 } from '@livekit/components-react';
-import { BarChart3, Circle, PenLine, Shield, Tv } from 'lucide-react';
+import { BarChart3, Circle, DoorOpen, PenLine, Shield, Tv } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/shared/ui/alert';
 import { cn } from '@/shared/lib/utils';
@@ -23,6 +23,9 @@ import { useReactions } from '@/features/reactions/useReactions';
 import { RecordingBadge } from '@/features/recording/RecordingBadge';
 import { useRecording } from '@/features/recording/useRecording';
 import { useCollabSync } from '@/features/collab/useCollabSync';
+import { BreakoutBanner } from '@/features/breakouts/BreakoutBanner';
+import { BreakoutPanel } from '@/features/breakouts/BreakoutPanel';
+import { useBreakoutIsolation, useBreakoutTimer } from '@/features/breakouts/useBreakouts';
 import { HandsQueue } from '@/features/hands/HandsQueue';
 import { useHandsHost } from '@/features/hands/useHands';
 import { PollCard } from '@/features/polls/PollCard';
@@ -94,6 +97,8 @@ function RoomLayout({ code }: { code: string }) {
   useHostChannels(isHost);
   useHandsHost(isHost);
   usePollHost(isHost);
+  useBreakoutIsolation();
+  useBreakoutTimer(isHost);
   useRoomCameraEffects();
   const bar = {
     code,
@@ -111,6 +116,7 @@ function RoomLayout({ code }: { code: string }) {
           <Stage isHost={isHost} />
           <HandsQueue isHost={isHost} />
           <PollCard isHost={isHost} />
+          <BreakoutBanner />
           <ReactionOverlay />
           <RecordingBadge />
         </div>
@@ -125,6 +131,7 @@ function RoomLayout({ code }: { code: string }) {
           {panel === 'people' && <ParticipantsPanel code={code} onClose={() => setPanel(null)} />}
           {panel === 'poll' && <PollPanel onClose={() => setPanel(null)} />}
           {panel === 'watch' && <WatchPanel onClose={() => setPanel(null)} />}
+          {panel === 'breakouts' && <BreakoutPanel onClose={() => setPanel(null)} />}
           {panel === 'effects' && (
             <div className="flex h-full flex-col">
               <PanelHeader title="Effects" onClose={() => setPanel(null)} />
@@ -202,6 +209,13 @@ function HostTools({ panelAction, ...props }: BarProps & { panelAction: Action }
       icon: <BarChart3 />,
       active: props.panel === 'poll',
       onClick: () => props.onPanel(props.panel === 'poll' ? null : 'poll'),
+    },
+    {
+      key: 'breakouts',
+      label: 'Breakout rooms',
+      icon: <DoorOpen />,
+      active: props.panel === 'breakouts',
+      onClick: () => props.onPanel(props.panel === 'breakouts' ? null : 'breakouts'),
     },
     {
       key: 'watch',

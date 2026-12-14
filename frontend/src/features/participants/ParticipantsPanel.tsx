@@ -14,6 +14,7 @@ import { PanelHeader } from '@/features/room/PanelHeader';
 import { knownRole } from '@/features/room/participant';
 import { handsChannel } from '@/features/hands/hands';
 import { spotlightChannel, spotlightHost } from '@/features/spotlight/spotlight';
+import { breakoutChannel, groupOf, roomName } from '@/features/breakouts/breakouts';
 
 const ROLE_LABEL: Partial<Record<Role, string>> = { host: 'Host', cohost: 'Co-host' };
 
@@ -50,6 +51,7 @@ interface RowProps {
 function Row({ p, code, myRole, act }: RowProps) {
   const hands = handsChannel.use((s) => s.state.queue);
   const spotlight = spotlightChannel.use((s) => s.state.id);
+  const breakouts = breakoutChannel.use((s) => s.state);
   const role = knownRole(p) ?? 'guest';
   const place = hands.indexOf(p.identity) + 1;
   const isHost = myRole === 'host';
@@ -61,6 +63,11 @@ function Row({ p, code, myRole, act }: RowProps) {
     <li className="flex items-center gap-1.5 px-4 py-2.5">
       <span className="min-w-0 flex-1 truncate text-sm">
         {p.name || 'Guest'} {p.isLocal && <span className="text-muted-foreground">(you)</span>}
+        {breakouts.open && (
+          <span className="block text-xs text-muted-foreground">
+            {roomName(breakouts, groupOf(breakouts, p.identity))}
+          </span>
+        )}
       </span>
       {place > 0 && (
         <span role="img" aria-label={`Hand raised, #${place}`}>

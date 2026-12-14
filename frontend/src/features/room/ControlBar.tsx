@@ -22,7 +22,7 @@ import { ReactionPicker } from '@/features/reactions/ReactionPicker';
 import type { Emoji, Sound } from '@/features/reactions/reactions';
 import { type Action, ActionButton, MoreSheet } from './actions';
 
-export type Panel = 'chat' | 'people' | 'host' | 'effects' | 'poll' | 'watch' | null;
+export type Panel = 'chat' | 'people' | 'host' | 'effects' | 'poll' | 'watch' | 'breakouts' | null;
 
 interface Props {
   code: string;

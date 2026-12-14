@@ -14,6 +14,7 @@ import {
   parseSound,
 } from './reactions';
 import { playSound } from './sounds';
+import { breakoutChannel, groupOf } from '@/features/breakouts/breakouts';
 
 export interface FloatingReaction {
   id: number;
@@ -85,6 +86,9 @@ export function useReactions() {
       topic?: string,
     ) => {
       if (topic !== REACTION_TOPIC || !from) return;
+      // In breakout rooms, reactions and sounds stay within each room.
+      const b = breakoutChannel.get();
+      if (groupOf(b, from.identity) !== groupOf(b, room.localParticipant.identity)) return;
       const msg = decode(payload);
       const name = from.name || 'Guest';
       const emoji = parseReaction(msg);

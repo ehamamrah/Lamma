@@ -14,6 +14,7 @@ import { Whiteboard } from '@/features/whiteboard/Whiteboard';
 import { spotlightChannel, useLayoutPref } from '@/features/spotlight/spotlight';
 import { useSpeakerFocus } from '@/features/spotlight/useSpeakerFocus';
 import { WatchStage } from '@/features/watch/WatchStage';
+import { useSameGroup } from '@/features/breakouts/useBreakouts';
 import { watchChannel } from '@/features/watch/watch';
 
 /**
@@ -22,13 +23,16 @@ import { watchChannel } from '@/features/watch/watch';
  * other cameras in a strip: beside it on desktop, below it on phones.
  */
 export function Stage({ isHost }: { isHost: boolean }) {
-  const tracks = useTracks(
+  const sameGroup = useSameGroup();
+  const all = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
       { source: Track.Source.ScreenShare, withPlaceholder: false },
     ],
     { onlySubscribed: false },
   );
+  // In breakout rooms, only my group is on stage.
+  const tracks = all.filter((t) => sameGroup(t.participant.identity));
   const board = useCollabStore((s) => s.host.board !== 'off');
   const watching = watchChannel.use((s) => s.state.watch !== null);
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare);

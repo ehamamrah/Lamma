@@ -55,8 +55,8 @@ export function draftPoll(question: string, options: string[]): Omit<Poll, 'id'>
 }
 
 /** Tallies one vote per voter; a voter may change their mind while open. */
-export function tally(votes: Map<string, number>, size: number): number[] {
-  const counts: number[] = Array.from({ length: size }, () => 0);
+export function tally(votes: Map<string, number>, size: number, base?: number[]): number[] {
+  const counts: number[] = Array.from({ length: size }, (_, i) => base?.[i] ?? 0);
   for (const option of votes.values()) counts[option] = (counts[option] ?? 0) + 1;
   return counts;
 }
@@ -66,12 +66,15 @@ export const useMyVotes = create<{ votes: Record<string, number> }>()(() => ({ v
 
 // The host's browser keeps who voted for what; only the counts are shared.
 let votes = new Map<string, number>();
+// Counts inherited from a previous host, whose voter list we never saw.
+let base: number[] | undefined;
 
 export const pollHost = {
   start(question: string, options: string[]) {
     const draft = draftPoll(question, options);
     if (!draft) return false;
     votes = new Map();
+    base = undefined;
     pollChannel.set({ poll: { ...draft, id: crypto.randomUUID() } });
     return true;
   },
@@ -80,14 +83,20 @@ export const pollHost = {
     if (!poll?.open || poll.id !== id || option < 0 || option >= poll.options.length) return;
     if (votes.get(voter) === option) return;
     votes.set(voter, option);
-    pollChannel.set({ poll: { ...poll, counts: tally(votes, poll.options.length) } });
+    pollChannel.set({ poll: { ...poll, counts: tally(votes, poll.options.length, base) } });
   },
   close() {
     const poll = pollChannel.get().poll;
     if (poll?.open) pollChannel.set({ poll: { ...poll, open: false } });
   },
+  /** On becoming host: keep the running totals and count new votes on top. */
+  adopt() {
+    votes = new Map();
+    base = pollChannel.get().poll?.counts;
+  },
   remove() {
     votes = new Map();
+    base = undefined;
     pollChannel.set({ poll: null });
   },
 };

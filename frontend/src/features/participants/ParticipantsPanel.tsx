@@ -1,24 +1,31 @@
 import { useParticipants } from '@livekit/components-react';
-import { MicOff, Star, UserMinus, VolumeX } from 'lucide-react';
+import type { Participant } from 'livekit-client';
+import { EllipsisVertical, MicOff, Star, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/shared/api/client';
 import { api } from '@/shared/api/meetings';
-import { useState } from 'react';
+import type { Role } from '@/shared/api/types';
 import { Alert } from '@/shared/ui/alert';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { useCollabStore } from '@/stores/collab';
 import { useMeetingStore } from '@/stores/meeting';
 import { PanelHeader } from '@/features/room/PanelHeader';
-import { roleOf } from '@/features/room/participant';
+import { knownRole } from '@/features/room/participant';
 import { handsChannel } from '@/features/hands/hands';
 import { spotlightChannel, spotlightHost } from '@/features/spotlight/spotlight';
 
+const ROLE_LABEL: Partial<Record<Role, string>> = { host: 'Host', cohost: 'Co-host' };
+
 export function ParticipantsPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const participants = useParticipants();
-  const isHost = useMeetingStore((s) => s.me?.role === 'host');
-  const hands = handsChannel.use((s) => s.state.queue);
-  const spotlight = spotlightChannel.use((s) => s.state.id);
+  const myRole = useMeetingStore((s) => s.me?.role);
   const [error, setErrorText] = useState<string | null>(null);
-  const setError = (err: unknown) => setErrorText(errorMessage(err));
+  const act = (p: Promise<unknown>) =>
+    p.then(
+      () => setErrorText(null),
+      (err: unknown) => setErrorText(errorMessage(err)),
+    );
 
   return (
     <div className="flex h-full flex-col">
@@ -26,76 +33,157 @@ export function ParticipantsPanel({ code, onClose }: { code: string; onClose: ()
       {error && <Alert className="m-3">{error}</Alert>}
       <ul className="flex flex-col divide-y divide-border overflow-y-auto">
         {participants.map((p) => (
-          <li key={p.identity} className="flex items-center gap-2 px-4 py-3">
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {p.name || 'Guest'}{' '}
-              {p.isLocal && <span className="text-muted-foreground">(you)</span>}
-            </span>
-            {hands.includes(p.identity) && (
-              <span role="img" aria-label={`Hand raised, #${hands.indexOf(p.identity) + 1}`}>
-                ✋{hands.indexOf(p.identity) + 1}
-              </span>
-            )}
-            {roleOf(p) === 'host' && <Badge>Host</Badge>}
-            {isHost ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={
-                  spotlight === p.identity ? 'Remove spotlight' : 'Spotlight for everyone'
-                }
-                aria-pressed={spotlight === p.identity}
-                title="Spotlight"
-                onClick={() => spotlightHost.toggle(p.identity)}
-              >
-                <Star className={spotlight === p.identity ? 'fill-current text-amber-500' : ''} />
-              </Button>
-            ) : (
-              spotlight === p.identity && (
-                <Star className="size-4 fill-current text-amber-500" aria-label="Spotlighted" />
-              )
-            )}
-            {!p.isMicrophoneEnabled && (
-              <MicOff className="size-4 text-muted-foreground" aria-label="Muted" />
-            )}
-            {isHost && !p.isLocal && (
-              <HostActions
-                onMute={() => api.host.mute(code, p.identity, 'microphone').catch(setError)}
-                onRemove={() => {
-                  if (confirm(`Remove ${p.name || 'this participant'} from the meeting?`)) {
-                    api.host.remove(code, p.identity).catch(setError);
-                  }
-                }}
-              />
-            )}
-          </li>
+          <Row key={p.identity} p={p} code={code} myRole={myRole} act={act} />
         ))}
       </ul>
     </div>
   );
 }
 
-function HostActions({ onMute, onRemove }: { onMute: () => void; onRemove: () => void }) {
+interface RowProps {
+  p: Participant;
+  code: string;
+  myRole?: Role;
+  act: (p: Promise<unknown>) => void;
+}
+
+function Row({ p, code, myRole, act }: RowProps) {
+  const hands = handsChannel.use((s) => s.state.queue);
+  const spotlight = spotlightChannel.use((s) => s.state.id);
+  const role = knownRole(p) ?? 'guest';
+  const place = hands.indexOf(p.identity) + 1;
+  const isHost = myRole === 'host';
+  // The API enforces the same rules: co-hosts moderate guests only.
+  const canModerate = !p.isLocal && (isHost || (myRole === 'cohost' && role === 'guest'));
+  const lit = spotlight === p.identity;
+
   return (
-    <>
+    <li className="flex items-center gap-1.5 px-4 py-2.5">
+      <span className="min-w-0 flex-1 truncate text-sm">
+        {p.name || 'Guest'} {p.isLocal && <span className="text-muted-foreground">(you)</span>}
+      </span>
+      {place > 0 && (
+        <span role="img" aria-label={`Hand raised, #${place}`}>
+          ✋{place}
+        </span>
+      )}
+      {ROLE_LABEL[role] && <Badge>{ROLE_LABEL[role]}</Badge>}
+      {!p.isMicrophoneEnabled && (
+        <MicOff className="size-4 text-muted-foreground" aria-label="Muted" />
+      )}
+      {isHost ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={lit ? 'Remove spotlight' : 'Spotlight for everyone'}
+          aria-pressed={lit}
+          title="Spotlight"
+          onClick={() => spotlightHost.toggle(p.identity)}
+        >
+          <Star className={lit ? 'fill-current text-amber-500' : ''} />
+        </Button>
+      ) : (
+        lit && <Star className="size-4 fill-current text-amber-500" aria-label="Spotlighted" />
+      )}
+      {canModerate && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Mute microphone"
+          title="Mute"
+          onClick={() => act(api.host.mute(code, p.identity, 'microphone'))}
+        >
+          <VolumeX />
+        </Button>
+      )}
+      {canModerate && <RowMenu p={p} code={code} role={role} isHost={isHost} act={act} />}
+    </li>
+  );
+}
+
+interface MenuProps {
+  p: Participant;
+  code: string;
+  role: Role;
+  isHost: boolean;
+  act: (p: Promise<unknown>) => void;
+}
+
+/** Remove, and for the host: co-host and host hand-over. */
+function RowMenu({ p, code, role, isHost, act }: MenuProps) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const recording = useCollabStore((s) => s.host.recording);
+  const name = p.name || 'this participant';
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const items: { label: string; onClick: () => void; disabled?: string; danger?: boolean }[] = [];
+  if (isHost) {
+    items.push({
+      label: role === 'cohost' ? 'Remove as co-host' : 'Make co-host',
+      onClick: () =>
+        act(api.host.setRole(code, p.identity, role === 'cohost' ? 'guest' : 'cohost')),
+    });
+    items.push({
+      label: 'Make host',
+      // Recording runs in the host's browser: hand over only when stopped.
+      disabled: recording ? 'Stop recording first' : undefined,
+      onClick: () => {
+        if (confirm(`Make ${name} the host? You will become a co-host.`)) {
+          act(api.host.makeHost(code, p.identity));
+        }
+      },
+    });
+  }
+  items.push({
+    label: 'Remove from meeting',
+    danger: true,
+    onClick: () => {
+      if (confirm(`Remove ${name} from the meeting?`)) act(api.host.remove(code, p.identity));
+    },
+  });
+
+  return (
+    <div ref={ref} className="relative">
       <Button
         variant="ghost"
         size="icon"
-        aria-label="Mute microphone"
-        title="Mute"
-        onClick={onMute}
+        aria-label={`More actions for ${name}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
       >
-        <VolumeX />
+        <EllipsisVertical />
       </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Remove participant"
-        title="Remove"
-        onClick={onRemove}
-      >
-        <UserMinus />
-      </Button>
-    </>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-border bg-card p-1 shadow-lg"
+        >
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role="menuitem"
+              disabled={!!it.disabled}
+              title={it.disabled}
+              className={`w-full rounded px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-50 ${it.danger ? 'text-destructive' : ''}`}
+              onClick={() => {
+                setOpen(false);
+                it.onClick();
+              }}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

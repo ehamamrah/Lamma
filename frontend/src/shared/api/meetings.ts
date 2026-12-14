@@ -53,5 +53,11 @@ export const api = {
     settings: (code: string, s: SettingsPatch) =>
       request<MeetingSettings>('PATCH', `${m(code)}/settings`, s),
     end: (code: string) => request<void>('POST', `${m(code)}/end`),
+    /** Host only: make a guest a co-host, or a co-host a guest again. */
+    setRole: (code: string, id: string, role: 'cohost' | 'guest') =>
+      request<void>('POST', `${m(code)}/participants/${id}/role`, { role }),
+    /** Host only: hand the host role over; you become a co-host. */
+    makeHost: (code: string, id: string) =>
+      request<void>('POST', `${m(code)}/participants/${id}/make-host`),
   },
 };

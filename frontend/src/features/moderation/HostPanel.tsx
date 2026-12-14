@@ -16,12 +16,13 @@ import type { WaitingList } from './useWaitingList';
 
 interface Props {
   code: string;
+  isHost: boolean;
   waiting: WaitingList;
   onClose: () => void;
 }
 
 /** Host controls. Rendering is a convenience; every action is authorized by the API. */
-export function HostPanel({ code, waiting: { waiting, refresh }, onClose }: Props) {
+export function HostPanel({ code, isHost, waiting: { waiting, refresh }, onClose }: Props) {
   const { meeting, set } = useMeetingStore(useShallow((s) => ({ meeting: s.meeting, set: s.set })));
   const [error, setError] = useState<string | null>(null);
   const run = (action: Promise<unknown>) =>
@@ -55,7 +56,7 @@ export function HostPanel({ code, waiting: { waiting, refresh }, onClose }: Prop
 
   return (
     <div className="flex h-full flex-col">
-      <PanelHeader title="Host controls" onClose={onClose} />
+      <PanelHeader title={isHost ? 'Host controls' : 'Co-host controls'} onClose={onClose} />
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
         {error && <Alert>{error}</Alert>}
         <Setting
@@ -76,9 +77,11 @@ export function HostPanel({ code, waiting: { waiting, refresh }, onClose }: Prop
           update={updateSettings}
         />
         <WaitingSection code={code} waiting={waiting} run={run} />
-        <Button variant="destructive" className="mt-auto" onClick={() => void onEnd()}>
-          End meeting for all
-        </Button>
+        {isHost && (
+          <Button variant="destructive" className="mt-auto" onClick={() => void onEnd()}>
+            End meeting for all
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -46,3 +46,12 @@ test('votes and tallies', () => {
     ),
   ).toEqual([0, 2, 0]);
 });
+
+test('a new host keeps the totals it inherited', () => {
+  pollHost.start('Lunch?', ['Yes', 'No']);
+  const poll = pollChannel.get().poll!;
+  pollChannel.set({ poll: { ...poll, counts: [3, 1] } }); // as mirrored from the old host
+  pollHost.adopt();
+  pollHost.vote('z', poll.id, 1);
+  expect(pollChannel.get().poll!.counts).toEqual([3, 2]);
+});

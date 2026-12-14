@@ -39,12 +39,19 @@ test('two participants meet, chat and the host moderates', async ({ browser }) =
   await host.getByRole('button', { name: 'Chat' }).click();
   await expect(host.getByText('hello from gus')).toBeVisible();
 
-  // Guests never see host controls; the host can remove the guest.
+  // Guests never see host controls; a co-host gets them at once.
   await expect(guest.getByRole('button', { name: 'Host controls' })).toHaveCount(0);
   await host.getByRole('button', { name: 'People' }).click();
   await expect(host.getByRole('heading', { name: 'People (2)' })).toBeVisible();
+  await host.getByRole('button', { name: /^More actions for/ }).click();
+  await host.getByRole('menuitem', { name: 'Make co-host' }).click();
+  await expect(guest.getByRole('button', { name: 'Co-host controls' })).toBeVisible();
+  await expect(host.getByText('Co-host')).toBeVisible();
+
+  // The host can remove a co-host.
+  await host.getByRole('button', { name: /^More actions for/ }).click();
   host.once('dialog', (d) => void d.accept());
-  await host.getByRole('button', { name: 'Remove participant' }).click();
+  await host.getByRole('menuitem', { name: 'Remove from meeting' }).click();
   await expect(guest.getByText('You were removed')).toBeVisible();
 
   // Ending the meeting disconnects everyone and invalidates the link.

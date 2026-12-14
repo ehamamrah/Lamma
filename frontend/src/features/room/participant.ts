@@ -19,3 +19,11 @@ export const isHostParticipant = (p?: Participant) => roleOf(p) === 'host';
 export function hostIdentities(room: Room): string[] {
   return [...room.remoteParticipants.values()].filter(isHostParticipant).map((p) => p.identity);
 }
+
+const ROLES = ['host', 'cohost', 'guest'] as const;
+
+/** A role from metadata, if it is one we know. */
+export function knownRole(p?: Participant): (typeof ROLES)[number] | undefined {
+  const r = roleOf(p);
+  return ROLES.find((x) => x === r);
+}

@@ -1,5 +1,5 @@
 import { useRoomContext } from '@livekit/components-react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { createRateGate } from '@/shared/lib/rateGate';
 import { sendToHost, useGuestRequests } from '@/features/room/hostChannel';
 import { VOTE_TOPIC, parseVote, pollHost, useMyVotes } from './polls';
@@ -12,6 +12,9 @@ export function usePollHost(amHost: boolean) {
     if (v) pollHost.vote(identity, v.id, v.option);
   }, []);
   useGuestRequests(amHost, VOTE_TOPIC, gate, handle);
+  useEffect(() => {
+    if (amHost) pollHost.adopt();
+  }, [amHost]);
 }
 
 /** Casts my vote (the host's tally is what everyone sees). */

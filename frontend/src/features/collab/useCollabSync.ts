@@ -124,8 +124,17 @@ function sendStateTo(room: Room, identity: string) {
     .catch(() => undefined);
 }
 
-/** Host: announce every state change to everyone. */
+/**
+ * Host: announce every state change to everyone. A guest who was just made
+ * host already holds the mirrored board, so it announces that at once.
+ */
 function broadcastHostState(room: Room) {
+  const { host } = store();
+  if (host.board !== 'off' || host.recording) {
+    // Recording ran in the previous host's browser; it is not ours to show.
+    store().setHost({ recording: false });
+    void publish(room, TOPIC.host, { t: 'state', ...store().host });
+  }
   return useCollabStore.subscribe((s, prev) => {
     if (s.host !== prev.host) void publish(room, TOPIC.host, { t: 'state', ...s.host });
   });

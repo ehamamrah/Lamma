@@ -1,4 +1,4 @@
-export type Role = 'host' | 'guest';
+export type Role = 'host' | 'cohost' | 'guest';
 export type Status = 'waiting' | 'admitted' | 'denied' | 'removed' | 'left';
 
 export interface MeetingInfo {

@@ -35,6 +35,7 @@ import type { Action } from './actions';
 import { ControlBar, type Panel } from './ControlBar';
 import { PanelHeader } from './PanelHeader';
 import { useHostChannels } from './hostChannel';
+import { useRoleSync } from './useRoleSync';
 import { roomOptions } from './roomOptions';
 import { Stage } from './Stage';
 
@@ -85,7 +86,9 @@ export function MeetingRoom({ code }: { code: string }) {
 
 function RoomLayout({ code }: { code: string }) {
   const [panel, setPanel] = useState<Panel>(null);
-  const isHost = useMeetingStore((s) => s.me?.role === 'host'); // display only
+  const role = useMeetingStore((s) => s.me?.role); // display only; the API authorizes
+  const isHost = role === 'host';
+  useRoleSync();
   const reactions = useReactions();
   useCollabSync(isHost);
   useHostChannels(isHost);
@@ -130,7 +133,7 @@ function RoomLayout({ code }: { code: string }) {
           )}
         </aside>
       </div>
-      {isHost ? <HostControls {...bar} /> : <ControlBar {...bar} />}
+      {role === 'host' || role === 'cohost' ? <HostControls {...bar} /> : <ControlBar {...bar} />}
     </>
   );
 }
@@ -144,9 +147,43 @@ interface BarProps {
   onSound: (s: Sound) => void;
 }
 
-/** Hosts also get the whiteboard, recording and the host panel (with badges). */
+/**
+ * Hosts and co-hosts get the host panel (waiting room, settings, with a
+ * badge). Hosts also get the whiteboard, polls, watch together and recording:
+ * the host's browser runs those for everyone.
+ */
 function HostControls(props: BarProps) {
   const waiting = useWaitingList(props.code);
+  const panel: Action = {
+    key: 'host',
+    label: props.isHost ? 'Host controls' : 'Co-host controls',
+    icon: <Shield />,
+    active: props.panel === 'host',
+    badge: waiting.waiting.length,
+    onClick: () => props.onPanel(props.panel === 'host' ? null : 'host'),
+  };
+  return (
+    <>
+      {props.panel === 'host' && (
+        <aside className="fixed inset-y-0 right-0 z-30 w-full max-w-sm border-l border-border bg-card shadow-xl">
+          <HostPanel
+            code={props.code}
+            isHost={props.isHost}
+            waiting={waiting}
+            onClose={() => props.onPanel(null)}
+          />
+        </aside>
+      )}
+      {props.isHost ? (
+        <HostTools {...props} panelAction={panel} />
+      ) : (
+        <ControlBar {...props} extra={[panel]} />
+      )}
+    </>
+  );
+}
+
+function HostTools({ panelAction, ...props }: BarProps & { panelAction: Action }) {
   const rec = useRecording(props.code);
   const board = useCollabStore((s) => s.host.board);
   const requests = useCollabStore((s) => s.host.requests.length);
@@ -173,14 +210,7 @@ function HostControls(props: BarProps) {
       active: props.panel === 'watch',
       onClick: () => props.onPanel(props.panel === 'watch' ? null : 'watch'),
     },
-    {
-      key: 'host',
-      label: 'Host controls',
-      icon: <Shield />,
-      active: props.panel === 'host',
-      badge: waiting.waiting.length,
-      onClick: () => props.onPanel(props.panel === 'host' ? null : 'host'),
-    },
+    panelAction,
   ];
   if (rec.supported) {
     extra.splice(1, 0, {
@@ -193,11 +223,6 @@ function HostControls(props: BarProps) {
   }
   return (
     <>
-      {props.panel === 'host' && (
-        <aside className="fixed inset-y-0 right-0 z-30 w-full max-w-sm border-l border-border bg-card shadow-xl">
-          <HostPanel code={props.code} waiting={waiting} onClose={() => props.onPanel(null)} />
-        </aside>
-      )}
       {rec.error && (
         <Alert className="fixed left-1/2 top-4 z-40 -translate-x-1/2">{rec.error}</Alert>
       )}

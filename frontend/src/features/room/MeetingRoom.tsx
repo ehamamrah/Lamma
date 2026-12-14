@@ -6,7 +6,7 @@ import {
   RoomAudioRenderer,
   StartAudio,
 } from '@livekit/components-react';
-import { Circle, PenLine, Shield } from 'lucide-react';
+import { BarChart3, Circle, PenLine, Shield } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/shared/ui/alert';
 import { cn } from '@/shared/lib/utils';
@@ -25,6 +25,9 @@ import { useRecording } from '@/features/recording/useRecording';
 import { useCollabSync } from '@/features/collab/useCollabSync';
 import { HandsQueue } from '@/features/hands/HandsQueue';
 import { useHandsHost } from '@/features/hands/useHands';
+import { PollCard } from '@/features/polls/PollCard';
+import { PollPanel } from '@/features/polls/PollPanel';
+import { usePollHost } from '@/features/polls/usePolls';
 import { EffectsPicker } from '@/features/effects/EffectsPicker';
 import { processorIfActive, useRoomCameraEffects } from '@/features/effects/useCameraEffects';
 import type { Action } from './actions';
@@ -86,6 +89,7 @@ function RoomLayout({ code }: { code: string }) {
   useCollabSync(isHost);
   useHostChannels(isHost);
   useHandsHost(isHost);
+  usePollHost(isHost);
   useRoomCameraEffects();
   const bar = { code, isHost, panel, onPanel: setPanel, onReact: react };
 
@@ -95,6 +99,7 @@ function RoomLayout({ code }: { code: string }) {
         <div className="relative min-w-0 flex-1 p-1 md:p-2">
           <Stage />
           <HandsQueue isHost={isHost} />
+          <PollCard isHost={isHost} />
           <ReactionOverlay />
           <RecordingBadge />
         </div>
@@ -107,6 +112,7 @@ function RoomLayout({ code }: { code: string }) {
         >
           {panel === 'chat' && <ChatPanel code={code} onClose={() => setPanel(null)} />}
           {panel === 'people' && <ParticipantsPanel code={code} onClose={() => setPanel(null)} />}
+          {panel === 'poll' && <PollPanel onClose={() => setPanel(null)} />}
           {panel === 'effects' && (
             <div className="flex h-full flex-col">
               <PanelHeader title="Effects" onClose={() => setPanel(null)} />
@@ -142,6 +148,13 @@ function HostControls(props: BarProps) {
       active: board !== 'off',
       badge: requests,
       onClick: () => (board === 'off' ? boardHost.open('solo') : boardHost.close()),
+    },
+    {
+      key: 'poll',
+      label: 'Poll',
+      icon: <BarChart3 />,
+      active: props.panel === 'poll',
+      onClick: () => props.onPanel(props.panel === 'poll' ? null : 'poll'),
     },
     {
       key: 'host',

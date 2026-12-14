@@ -19,7 +19,7 @@ import { ReactionPicker } from '@/features/reactions/ReactionPicker';
 import type { Emoji } from '@/features/reactions/reactions';
 import { type Action, ActionButton, MoreSheet } from './actions';
 
-export type Panel = 'chat' | 'people' | 'host' | 'effects' | null;
+export type Panel = 'chat' | 'people' | 'host' | 'effects' | 'poll' | null;
 
 interface Props {
   code: string;

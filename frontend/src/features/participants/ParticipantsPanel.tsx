@@ -9,10 +9,12 @@ import { Button } from '@/shared/ui/button';
 import { useMeetingStore } from '@/stores/meeting';
 import { PanelHeader } from '@/features/room/PanelHeader';
 import { roleOf } from '@/features/room/participant';
+import { handsChannel } from '@/features/hands/hands';
 
 export function ParticipantsPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const participants = useParticipants();
   const isHost = useMeetingStore((s) => s.me?.role === 'host');
+  const hands = handsChannel.use((s) => s.state.queue);
   const [error, setErrorText] = useState<string | null>(null);
   const setError = (err: unknown) => setErrorText(errorMessage(err));
 
@@ -27,6 +29,11 @@ export function ParticipantsPanel({ code, onClose }: { code: string; onClose: ()
               {p.name || 'Guest'}{' '}
               {p.isLocal && <span className="text-muted-foreground">(you)</span>}
             </span>
+            {hands.includes(p.identity) && (
+              <span role="img" aria-label={`Hand raised, #${hands.indexOf(p.identity) + 1}`}>
+                ✋{hands.indexOf(p.identity) + 1}
+              </span>
+            )}
             {roleOf(p) === 'host' && <Badge>Host</Badge>}
             {!p.isMicrophoneEnabled && (
               <MicOff className="size-4 text-muted-foreground" aria-label="Muted" />

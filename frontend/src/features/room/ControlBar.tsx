@@ -1,10 +1,20 @@
 import { TrackToggle, useTrackToggle } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { Ellipsis, Link2, LogOut, MessageSquare, MonitorUp, Sparkles, Users } from 'lucide-react';
+import {
+  Ellipsis,
+  Hand,
+  Link2,
+  LogOut,
+  MessageSquare,
+  MonitorUp,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/shared/ui/button';
 import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { leaveMeeting } from '@/features/meeting/session';
+import { useMyHand } from '@/features/hands/useHands';
 import { ReactionPicker } from '@/features/reactions/ReactionPicker';
 import type { Emoji } from '@/features/reactions/reactions';
 import { type Action, ActionButton, MoreSheet } from './actions';
@@ -13,6 +23,7 @@ export type Panel = 'chat' | 'people' | 'host' | 'effects' | null;
 
 interface Props {
   code: string;
+  isHost: boolean;
   panel: Panel;
   onPanel: (p: Panel) => void;
   onReact: (e: Emoji) => void;
@@ -26,8 +37,9 @@ const canShareScreen = () => typeof navigator.mediaDevices?.getDisplayMedia === 
  * Mic, camera, reactions, chat and leave are always visible. Everything else
  * is inline on desktop and in a "More" sheet on phones.
  */
-export function ControlBar({ code, panel, onPanel, onReact, extra = [] }: Props) {
+export function ControlBar({ code, isHost, panel, onPanel, onReact, extra = [] }: Props) {
   const isMobile = useIsMobile();
+  const hand = useMyHand(isHost);
   const [more, setMore] = useState(false);
   const secondary = [...useSecondaryActions(code, panel, onPanel), ...extra];
   const pending = secondary.reduce((n, a) => n + (a.badge ?? 0), 0);
@@ -40,6 +52,15 @@ export function ControlBar({ code, panel, onPanel, onReact, extra = [] }: Props)
       <TrackToggle source={Track.Source.Microphone} aria-label="Microphone" />
       <TrackToggle source={Track.Source.Camera} aria-label="Camera" />
       <ReactionPicker onReact={onReact} />
+      <ActionButton
+        action={{
+          key: 'hand',
+          label: hand.up ? `Lower hand (#${hand.place})` : 'Raise hand',
+          icon: <Hand />,
+          active: hand.up,
+          onClick: hand.toggle,
+        }}
+      />
       <ActionButton
         action={{
           key: 'chat',

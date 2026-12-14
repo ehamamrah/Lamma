@@ -23,11 +23,14 @@ import { useReactions } from '@/features/reactions/useReactions';
 import { RecordingBadge } from '@/features/recording/RecordingBadge';
 import { useRecording } from '@/features/recording/useRecording';
 import { useCollabSync } from '@/features/collab/useCollabSync';
+import { HandsQueue } from '@/features/hands/HandsQueue';
+import { useHandsHost } from '@/features/hands/useHands';
 import { EffectsPicker } from '@/features/effects/EffectsPicker';
 import { processorIfActive, useRoomCameraEffects } from '@/features/effects/useCameraEffects';
 import type { Action } from './actions';
 import { ControlBar, type Panel } from './ControlBar';
 import { PanelHeader } from './PanelHeader';
+import { useHostChannels } from './hostChannel';
 import { roomOptions } from './roomOptions';
 import { Stage } from './Stage';
 
@@ -81,14 +84,17 @@ function RoomLayout({ code }: { code: string }) {
   const isHost = useMeetingStore((s) => s.me?.role === 'host'); // display only
   const react = useReactions();
   useCollabSync(isHost);
+  useHostChannels(isHost);
+  useHandsHost(isHost);
   useRoomCameraEffects();
-  const bar = { code, panel, onPanel: setPanel, onReact: react };
+  const bar = { code, isHost, panel, onPanel: setPanel, onReact: react };
 
   return (
     <>
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1 p-1 md:p-2">
           <Stage />
+          <HandsQueue isHost={isHost} />
           <ReactionOverlay />
           <RecordingBadge />
         </div>
@@ -116,6 +122,7 @@ function RoomLayout({ code }: { code: string }) {
 
 interface BarProps {
   code: string;
+  isHost: boolean;
   panel: Panel;
   onPanel: (p: Panel) => void;
   onReact: (e: Emoji) => void;

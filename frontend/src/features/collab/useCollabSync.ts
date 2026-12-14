@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { createRateGate } from '@/shared/lib/rateGate';
 import { boardHost, useCollabStore } from '@/stores/collab';
 import { decode, parseJson, publish } from '@/features/room/data';
+import { sendChannelsTo } from '@/features/room/hostChannel';
 import { hostIdentities, isHostParticipant } from '@/features/room/participant';
 import {
   type GuestMsg,
@@ -113,6 +114,7 @@ function snapshotText(strokes: Stroke[]): string {
 function sendStateTo(room: Room, identity: string) {
   const { host, strokes } = store();
   void publish(room, TOPIC.host, { t: 'state', ...host }, { to: [identity] });
+  sendChannelsTo(room, identity);
   if (strokes.length === 0) return;
   room.localParticipant
     .sendText(snapshotText(strokes), {

@@ -1,5 +1,5 @@
 import { useParticipants } from '@livekit/components-react';
-import { MicOff, UserMinus, VolumeX } from 'lucide-react';
+import { MicOff, Star, UserMinus, VolumeX } from 'lucide-react';
 import { errorMessage } from '@/shared/api/client';
 import { api } from '@/shared/api/meetings';
 import { useState } from 'react';
@@ -10,11 +10,13 @@ import { useMeetingStore } from '@/stores/meeting';
 import { PanelHeader } from '@/features/room/PanelHeader';
 import { roleOf } from '@/features/room/participant';
 import { handsChannel } from '@/features/hands/hands';
+import { spotlightChannel, spotlightHost } from '@/features/spotlight/spotlight';
 
 export function ParticipantsPanel({ code, onClose }: { code: string; onClose: () => void }) {
   const participants = useParticipants();
   const isHost = useMeetingStore((s) => s.me?.role === 'host');
   const hands = handsChannel.use((s) => s.state.queue);
+  const spotlight = spotlightChannel.use((s) => s.state.id);
   const [error, setErrorText] = useState<string | null>(null);
   const setError = (err: unknown) => setErrorText(errorMessage(err));
 
@@ -35,6 +37,24 @@ export function ParticipantsPanel({ code, onClose }: { code: string; onClose: ()
               </span>
             )}
             {roleOf(p) === 'host' && <Badge>Host</Badge>}
+            {isHost ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={
+                  spotlight === p.identity ? 'Remove spotlight' : 'Spotlight for everyone'
+                }
+                aria-pressed={spotlight === p.identity}
+                title="Spotlight"
+                onClick={() => spotlightHost.toggle(p.identity)}
+              >
+                <Star className={spotlight === p.identity ? 'fill-current text-amber-500' : ''} />
+              </Button>
+            ) : (
+              spotlight === p.identity && (
+                <Star className="size-4 fill-current text-amber-500" aria-label="Spotlighted" />
+              )
+            )}
             {!p.isMicrophoneEnabled && (
               <MicOff className="size-4 text-muted-foreground" aria-label="Muted" />
             )}

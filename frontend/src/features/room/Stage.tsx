@@ -11,10 +11,13 @@ import type { ReactNode } from 'react';
 import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { useCollabStore } from '@/stores/collab';
 import { Whiteboard } from '@/features/whiteboard/Whiteboard';
+import { spotlightChannel, useLayoutPref } from '@/features/spotlight/spotlight';
+import { useSpeakerFocus } from '@/features/spotlight/useSpeakerFocus';
 
 /**
- * Grid of cameras. The whiteboard or a screen share takes focus, with the
- * cameras in a strip: beside it on desktop, below it on phones.
+ * Grid of cameras. The whiteboard, a screen share, the host's spotlight or
+ * (in speaker view) the active speaker takes focus, in that order, with the
+ * other cameras in a strip: beside it on desktop, below it on phones.
  */
 export function Stage() {
   const tracks = useTracks(
@@ -26,6 +29,14 @@ export function Stage() {
   );
   const board = useCollabStore((s) => s.host.board !== 'off');
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare);
+  const spotlight = spotlightChannel.use((s) => s.state.id);
+  const speakerView = useLayoutPref((s) => s.layout === 'speaker');
+  const speaker = useSpeakerFocus(speakerView && !spotlight);
+  const cameraOf = (id: string | null) =>
+    id
+      ? tracks.find((t) => t.source === Track.Source.Camera && t.participant.identity === id)
+      : undefined;
+  const focus = screen ?? cameraOf(spotlight) ?? cameraOf(speaker);
 
   if (board)
     return (
@@ -33,10 +44,10 @@ export function Stage() {
         <Whiteboard />
       </Focused>
     );
-  if (screen) {
+  if (focus) {
     return (
-      <Focused strip={tracks.filter((t) => t !== screen)}>
-        <FocusLayout trackRef={screen} className="h-full" />
+      <Focused strip={tracks.filter((t) => t !== focus)}>
+        <FocusLayout trackRef={focus} className="h-full" />
       </Focused>
     );
   }

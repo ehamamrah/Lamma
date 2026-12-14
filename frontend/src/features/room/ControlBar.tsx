@@ -3,11 +3,13 @@ import { Track } from 'livekit-client';
 import {
   Ellipsis,
   Hand,
+  LayoutGrid,
   Link2,
   LogOut,
   MessageSquare,
   MonitorUp,
   Sparkles,
+  UserSquare,
   Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -15,6 +17,7 @@ import { Button } from '@/shared/ui/button';
 import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { leaveMeeting } from '@/features/meeting/session';
 import { useMyHand } from '@/features/hands/useHands';
+import { useLayoutPref } from '@/features/spotlight/spotlight';
 import { ReactionPicker } from '@/features/reactions/ReactionPicker';
 import type { Emoji, Sound } from '@/features/reactions/reactions';
 import { type Action, ActionButton, MoreSheet } from './actions';
@@ -103,6 +106,7 @@ function useSecondaryActions(code: string, panel: Panel, onPanel: (p: Panel) => 
     source: Track.Source.ScreenShare,
     captureOptions: { audio: true },
   });
+  const layout = useLayoutPref();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -128,6 +132,12 @@ function useSecondaryActions(code: string, panel: Panel, onPanel: (p: Panel) => 
       icon: <Sparkles />,
       active: panel === 'effects',
       onClick: () => onPanel(panel === 'effects' ? null : 'effects'),
+    },
+    {
+      key: 'layout',
+      label: layout.layout === 'grid' ? 'Speaker view' : 'Grid view',
+      icon: layout.layout === 'grid' ? <UserSquare /> : <LayoutGrid />,
+      onClick: layout.toggle,
     },
     {
       key: 'copy',

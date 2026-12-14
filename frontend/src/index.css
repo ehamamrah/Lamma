@@ -41,6 +41,31 @@ body,
   animation: reaction-float 3s ease-out forwards;
 }
 
+.combo-burst {
+  animation: combo-burst 2.2s ease-out forwards;
+}
+
+@keyframes combo-burst {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  15% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  25% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
 @keyframes reaction-float {
   0% {
     transform: translateY(0) scale(0.6);
@@ -59,6 +84,9 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .reaction-float {
     animation: reaction-fade 3s linear forwards;
+  }
+  .combo-burst {
+    animation: reaction-fade 2.2s linear forwards;
   }
   @keyframes reaction-fade {
     0%,

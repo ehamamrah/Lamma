@@ -18,7 +18,7 @@ import { HostPanel } from '@/features/moderation/HostPanel';
 import { useWaitingList } from '@/features/moderation/useWaitingList';
 import { ParticipantsPanel } from '@/features/participants/ParticipantsPanel';
 import { ReactionOverlay } from '@/features/reactions/ReactionOverlay';
-import type { Emoji } from '@/features/reactions/reactions';
+import type { Emoji, Sound } from '@/features/reactions/reactions';
 import { useReactions } from '@/features/reactions/useReactions';
 import { RecordingBadge } from '@/features/recording/RecordingBadge';
 import { useRecording } from '@/features/recording/useRecording';
@@ -85,13 +85,20 @@ export function MeetingRoom({ code }: { code: string }) {
 function RoomLayout({ code }: { code: string }) {
   const [panel, setPanel] = useState<Panel>(null);
   const isHost = useMeetingStore((s) => s.me?.role === 'host'); // display only
-  const react = useReactions();
+  const reactions = useReactions();
   useCollabSync(isHost);
   useHostChannels(isHost);
   useHandsHost(isHost);
   usePollHost(isHost);
   useRoomCameraEffects();
-  const bar = { code, isHost, panel, onPanel: setPanel, onReact: react };
+  const bar = {
+    code,
+    isHost,
+    panel,
+    onPanel: setPanel,
+    onReact: reactions.react,
+    onSound: reactions.sound,
+  };
 
   return (
     <>
@@ -132,6 +139,7 @@ interface BarProps {
   panel: Panel;
   onPanel: (p: Panel) => void;
   onReact: (e: Emoji) => void;
+  onSound: (s: Sound) => void;
 }
 
 /** Hosts also get the whiteboard, recording and the host panel (with badges). */

@@ -1,8 +1,9 @@
 import { useFloatingReactions } from './useReactions';
 
-/** Emojis floating up over the stage. */
+/** Emojis floating up over the stage, and the occasional combo burst. */
 export function ReactionOverlay() {
   const items = useFloatingReactions((s) => s.items);
+  const combo = useFloatingReactions((s) => s.combo);
   return (
     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-live="polite">
       {items.map((r) => (
@@ -19,6 +20,19 @@ export function ReactionOverlay() {
           </span>
         </div>
       ))}
+      {combo && (
+        <div
+          key={combo.id}
+          className="combo-burst absolute inset-0 flex flex-col items-center justify-center"
+          role="status"
+          aria-label={`${combo.count} people reacted ${combo.emoji}`}
+        >
+          <span className="text-8xl drop-shadow-lg md:text-9xl">{combo.emoji}</span>
+          <span className="rounded-full bg-black/60 px-3 py-1 text-2xl font-bold text-white">
+            ×{combo.count} combo!
+          </span>
+        </div>
+      )}
     </div>
   );
 }

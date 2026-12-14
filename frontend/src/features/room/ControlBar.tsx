@@ -16,7 +16,7 @@ import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { leaveMeeting } from '@/features/meeting/session';
 import { useMyHand } from '@/features/hands/useHands';
 import { ReactionPicker } from '@/features/reactions/ReactionPicker';
-import type { Emoji } from '@/features/reactions/reactions';
+import type { Emoji, Sound } from '@/features/reactions/reactions';
 import { type Action, ActionButton, MoreSheet } from './actions';
 
 export type Panel = 'chat' | 'people' | 'host' | 'effects' | 'poll' | null;
@@ -27,6 +27,7 @@ interface Props {
   panel: Panel;
   onPanel: (p: Panel) => void;
   onReact: (e: Emoji) => void;
+  onSound: (s: Sound) => void;
   /** Host-only actions (whiteboard, recording, host controls). */
   extra?: Action[];
 }
@@ -37,7 +38,8 @@ const canShareScreen = () => typeof navigator.mediaDevices?.getDisplayMedia === 
  * Mic, camera, reactions, chat and leave are always visible. Everything else
  * is inline on desktop and in a "More" sheet on phones.
  */
-export function ControlBar({ code, isHost, panel, onPanel, onReact, extra = [] }: Props) {
+export function ControlBar(props: Props) {
+  const { code, isHost, panel, onPanel, onReact, onSound, extra = [] } = props;
   const isMobile = useIsMobile();
   const hand = useMyHand(isHost);
   const [more, setMore] = useState(false);
@@ -51,7 +53,7 @@ export function ControlBar({ code, isHost, panel, onPanel, onReact, extra = [] }
     >
       <TrackToggle source={Track.Source.Microphone} aria-label="Microphone" />
       <TrackToggle source={Track.Source.Camera} aria-label="Camera" />
-      <ReactionPicker onReact={onReact} />
+      <ReactionPicker onReact={onReact} onSound={onSound} />
       <ActionButton
         action={{
           key: 'hand',

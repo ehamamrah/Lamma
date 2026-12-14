@@ -1,5 +1,6 @@
 import type { Track, TrackProcessor, VideoProcessorOptions } from 'livekit-client';
 import { type EffectSettings, useEffectsStore } from './effects';
+import { type Crop, FULL, cropTransform, ease, targetCrop } from './framing';
 import { faceGeometry } from './geometry';
 import { drawMask } from './masks';
 import { SceneCache, type SceneId } from './scenes';
@@ -52,6 +53,7 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
   private warned = false;
   private busyUntil = 0;
   private lastFrameTime = -1;
+  private crop: Crop = FULL;
 
   constructor(private input: () => EffectsInput = () => useEffectsStore.getState()) {}
 
@@ -115,9 +117,16 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
     this.lastFrameTime = v.currentTime;
     const { w, h } = this.fit(v.videoWidth, v.videoHeight);
     this.requestAnalysis(s);
-    if (s.background === 'none') this.ctx.drawImage(v, 0, 0, w, h);
-    else this.composite(s, w, h);
-    if (s.mask !== 'none') this.drawMasks(s, w, h);
+    this.crop = ease(this.crop, s.framing ? targetCrop(this.faces) : FULL);
+    // Auto-framing zooms everything drawn below into the crop.
+    this.ctx.setTransform(...cropTransform(this.crop, w, h));
+    try {
+      if (s.background === 'none') this.ctx.drawImage(v, 0, 0, w, h);
+      else this.composite(s, w, h);
+      if (s.mask !== 'none') this.drawMasks(s, w, h);
+    } finally {
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
   }
 
   private fit(vw: number, vh: number) {
@@ -134,7 +143,7 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
   /** Sends the current frame to the worker unless one is still being analysed. */
   private requestAnalysis(s: EffectsInput) {
     if (this.analysing) return;
-    const want = { segment: s.background !== 'none', faces: s.mask !== 'none' };
+    const want = { segment: s.background !== 'none', faces: s.mask !== 'none' || s.framing };
     const v = this.video;
     const gen = this.generation;
     this.analysing = true;

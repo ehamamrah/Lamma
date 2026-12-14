@@ -1,6 +1,7 @@
 import { Ban, ImagePlus } from 'lucide-react';
 import { type ChangeEvent, type ReactNode, useState } from 'react';
 import { cn } from '@/shared/lib/utils';
+import { Switch } from '@/shared/ui/switch';
 import { BACKGROUNDS, MASKS, effectsSupported, useEffectsStore } from './effects';
 import { SCENE_SWATCH } from './scenes';
 import { useVisionStatus } from './vision';
@@ -33,6 +34,7 @@ export function EffectsPicker({ className }: { className?: string }) {
   }
   return (
     <div className={cn('flex flex-col gap-4', className)}>
+      <Framing />
       <Backgrounds />
       <Masks />
       <Status />
@@ -99,6 +101,23 @@ function Upload({ pressed }: { pressed: boolean }) {
       </label>
       {error && <p className="col-span-full text-sm text-destructive">{error}</p>}
     </>
+  );
+}
+
+/** Auto-framing: the camera follows and frames my face. */
+function Framing() {
+  const framing = useEffectsStore((s) => s.framing);
+  const setFraming = useEffectsStore((s) => s.setFraming);
+  return (
+    <div className="flex items-center gap-3">
+      <label htmlFor="auto-framing" className="flex-1 text-sm">
+        <span className="font-medium">Auto-framing</span>
+        <span className="block text-muted-foreground">
+          Keeps you centred and framed as you move.
+        </span>
+      </label>
+      <Switch id="auto-framing" checked={framing} onCheckedChange={setFraming} />
+    </div>
   );
 }
 

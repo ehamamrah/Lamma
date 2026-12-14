@@ -28,6 +28,8 @@ export type MaskId = (typeof MASKS)[number]['id'];
 export interface EffectSettings {
   background: BackgroundId;
   mask: MaskId;
+  /** Keep my face centred and framed, like a camera operator would. */
+  framing: boolean;
 }
 
 interface EffectsState extends EffectSettings {
@@ -35,6 +37,7 @@ interface EffectsState extends EffectSettings {
   customImage: ImageBitmap | null;
   setBackground: (b: BackgroundId) => void;
   setMask: (m: MaskId) => void;
+  setFraming: (on: boolean) => void;
   setCustomImage: (img: ImageBitmap) => void;
 }
 
@@ -42,12 +45,12 @@ const KEY = 'lamma.effects';
 
 /** Reads saved choices, ignoring anything unknown. */
 export function loadSettings(raw: string | null): EffectSettings {
-  const fallback: EffectSettings = { background: 'none', mask: 'none' };
+  const fallback: EffectSettings = { background: 'none', mask: 'none', framing: false };
   try {
     const v = JSON.parse(raw ?? '{}') as Partial<EffectSettings>;
     const bg = BACKGROUNDS.find((b) => b.id === v.background && b.id !== 'custom');
     const mask = MASKS.find((m) => m.id === v.mask);
-    return { background: bg?.id ?? 'none', mask: mask?.id ?? 'none' };
+    return { background: bg?.id ?? 'none', mask: mask?.id ?? 'none', framing: v.framing === true };
   } catch {
     return fallback;
   }
@@ -75,6 +78,7 @@ export const useEffectsStore = create<EffectsState>((set) => ({
   customImage: null,
   setBackground: (background) => set({ background }),
   setMask: (mask) => set({ mask }),
+  setFraming: (framing) => set({ framing }),
   setCustomImage: (customImage) =>
     set((s) => {
       s.customImage?.close();
@@ -84,16 +88,19 @@ export const useEffectsStore = create<EffectsState>((set) => ({
 
 // Remember the choice for next time (the custom image is not saved).
 useEffectsStore.subscribe((s, prev) => {
-  if (s.background === prev.background && s.mask === prev.mask) return;
+  if (s.background === prev.background && s.mask === prev.mask && s.framing === prev.framing) {
+    return;
+  }
   const background = s.background === 'custom' ? 'none' : s.background;
   try {
-    storage()?.setItem(KEY, JSON.stringify({ background, mask: s.mask }));
+    storage()?.setItem(KEY, JSON.stringify({ background, mask: s.mask, framing: s.framing }));
   } catch {
     // Full or blocked storage: the choice still applies to this visit.
   }
 });
 
-export const isActive = (s: EffectSettings) => s.background !== 'none' || s.mask !== 'none';
+export const isActive = (s: EffectSettings) =>
+  s.background !== 'none' || s.mask !== 'none' || s.framing;
 
 /** Effects need a canvas we can stream, WebAssembly, and workers with OffscreenCanvas. */
 export const effectsSupported = () =>

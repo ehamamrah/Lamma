@@ -5,11 +5,13 @@ describe('loadSettings', () => {
     expect(loadSettings('{"background":"ocean","mask":"cat"}')).toEqual({
       background: 'ocean',
       mask: 'cat',
+      framing: false,
     });
+    expect(loadSettings('{"framing":true}').framing).toBe(true);
   });
 
   it('ignores unknown, missing or broken values', () => {
-    const none = { background: 'none', mask: 'none' };
+    const none = { background: 'none', mask: 'none', framing: false };
     expect(loadSettings(null)).toEqual(none);
     expect(loadSettings('not json')).toEqual(none);
     expect(loadSettings('{"background":"evil","mask":42}')).toEqual(none);
@@ -21,7 +23,9 @@ describe('loadSettings', () => {
 });
 
 it('isActive', () => {
-  expect(isActive({ background: 'none', mask: 'none' })).toBe(false);
-  expect(isActive({ background: 'blur', mask: 'none' })).toBe(true);
-  expect(isActive({ background: 'none', mask: 'crown' })).toBe(true);
+  const off = { background: 'none', mask: 'none', framing: false } as const;
+  expect(isActive(off)).toBe(false);
+  expect(isActive({ ...off, background: 'blur' })).toBe(true);
+  expect(isActive({ ...off, mask: 'crown' })).toBe(true);
+  expect(isActive({ ...off, framing: true })).toBe(true);
 });

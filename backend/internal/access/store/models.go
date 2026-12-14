@@ -57,8 +57,9 @@ func (ns NullMeetingStatus) Value() (driver.Value, error) {
 type ParticipantRole string
 
 const (
-	ParticipantRoleHost  ParticipantRole = "host"
-	ParticipantRoleGuest ParticipantRole = "guest"
+	ParticipantRoleHost   ParticipantRole = "host"
+	ParticipantRoleGuest  ParticipantRole = "guest"
+	ParticipantRoleCohost ParticipantRole = "cohost"
 )
 
 func (e *ParticipantRole) Scan(src interface{}) error {

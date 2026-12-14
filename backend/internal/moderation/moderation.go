@@ -6,6 +6,7 @@ package moderation
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -21,7 +22,10 @@ import (
 type Participants interface {
 	Admit(ctx context.Context, meetingID, actor, target uuid.UUID) error
 	Deny(ctx context.Context, meetingID, actor, target uuid.UUID) error
-	Remove(ctx context.Context, meetingID, actor, target uuid.UUID) error
+	Remove(ctx context.Context, meetingID, actor, target uuid.UUID, allowCohost bool) error
+	RoleOf(ctx context.Context, meetingID, id uuid.UUID) (access.Role, error)
+	SetRole(ctx context.Context, meetingID, actor, target uuid.UUID, role access.Role) (participant.Participant, error)
+	TransferHost(ctx context.Context, meetingID, from, to uuid.UUID) (participant.Participant, error)
 	DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID) (int, error)
 	ListWaiting(ctx context.Context, meetingID uuid.UUID) ([]participant.Participant, error)
 	RecordMute(ctx context.Context, meetingID, actor, target uuid.UUID) error
@@ -41,6 +45,7 @@ type Meetings interface {
 type Room interface {
 	RemoveParticipant(ctx context.Context, room, identity string) error
 	MuteSource(ctx context.Context, room, identity, source string) error
+	SetRole(ctx context.Context, room, identity, role string) error
 	DeleteRoom(ctx context.Context, room string) error
 }
 
@@ -116,7 +121,8 @@ func (s *Service) Remove(ctx context.Context, pr access.Principal, target uuid.U
 	if target == pr.ParticipantID {
 		return Result{}, apperr.New(apperr.KindInvalid, "cannot_remove_self", "You cannot remove yourself.")
 	}
-	if err := s.parts.Remove(ctx, pr.MeetingID, pr.ParticipantID, target); err != nil {
+	allowCohost := pr.Role == access.RoleHost
+	if err := s.parts.Remove(ctx, pr.MeetingID, pr.ParticipantID, target, allowCohost); err != nil {
 		return Result{}, err
 	}
 	err := s.afterCommit(ctx, func(ctx context.Context) error {
@@ -125,15 +131,32 @@ func (s *Service) Remove(ctx context.Context, pr access.Principal, target uuid.U
 	return Result{LiveKitPending: err != nil}, nil
 }
 
-// Mute server-mutes a source of the target. Hosts cannot unmute others.
+// Mute server-mutes a source of the target. Hosts cannot unmute others, and
+// co-hosts can mute guests only.
 func (s *Service) Mute(ctx context.Context, pr access.Principal, target uuid.UUID, source string) error {
 	if err := authorize(pr, access.ActionModerate); err != nil {
+		return err
+	}
+	if err := s.mayMute(ctx, pr, target); err != nil {
 		return err
 	}
 	if err := s.room.MuteSource(ctx, pr.MeetingID.String(), target.String(), source); err != nil {
 		return err
 	}
 	return s.parts.RecordMute(ctx, pr.MeetingID, pr.ParticipantID, target)
+}
+
+var errCohostMute = apperr.New(apperr.KindForbidden, "cannot_mute_moderator", "Co-hosts can mute guests only.")
+
+func (s *Service) mayMute(ctx context.Context, pr access.Principal, target uuid.UUID) error {
+	if pr.Role == access.RoleHost {
+		return nil
+	}
+	role, err := s.parts.RoleOf(ctx, pr.MeetingID, target)
+	if err == nil && role != access.RoleGuest {
+		return errCohostMute
+	}
+	return err
 }
 
 // UpdateSettings locks/unlocks the meeting, toggles the waiting room, or
@@ -187,4 +210,49 @@ func (s *Service) afterCommit(ctx context.Context, fn func(context.Context) erro
 		slog.WarnContext(ctx, "livekit side effect deferred to reconciler", slog.Any("error", err))
 	}
 	return err
+}
+
+var errSelf = apperr.New(apperr.KindInvalid, "cannot_target_self", "Choose someone else.")
+
+// SetRole makes a guest a co-host or a co-host a guest (host only), then
+// updates their LiveKit metadata so every client sees it at once.
+func (s *Service) SetRole(ctx context.Context, pr access.Principal, target uuid.UUID, role access.Role) error {
+	if err := authorize(pr, access.ActionRoles); err != nil {
+		return err
+	}
+	if _, err := s.parts.SetRole(ctx, pr.MeetingID, pr.ParticipantID, target, role); err != nil {
+		return err
+	}
+	s.publishRoles(ctx, pr.MeetingID, map[uuid.UUID]access.Role{target: role})
+	return nil
+}
+
+// TransferHost hands the host role to target; the caller becomes a co-host.
+func (s *Service) TransferHost(ctx context.Context, pr access.Principal, target uuid.UUID) error {
+	if err := authorize(pr, access.ActionRoles); err != nil {
+		return err
+	}
+	if target == pr.ParticipantID {
+		return errSelf
+	}
+	if _, err := s.parts.TransferHost(ctx, pr.MeetingID, pr.ParticipantID, target); err != nil {
+		return err
+	}
+	s.publishRoles(ctx, pr.MeetingID, map[uuid.UUID]access.Role{
+		target: access.RoleHost, pr.ParticipantID: access.RoleCohost,
+	})
+	return nil
+}
+
+// publishRoles pushes committed role changes to LiveKit. Best effort: a
+// participant who misses it gets the role from the database with their next
+// token, and the API authorizes every action from the database anyway.
+func (s *Service) publishRoles(ctx context.Context, meetingID uuid.UUID, roles map[uuid.UUID]access.Role) {
+	_ = s.afterCommit(ctx, func(ctx context.Context) error {
+		var errs []error
+		for id, role := range roles {
+			errs = append(errs, s.room.SetRole(ctx, meetingID.String(), id.String(), string(role)))
+		}
+		return errors.Join(errs...)
+	})
 }

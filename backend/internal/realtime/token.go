@@ -41,9 +41,15 @@ func (s *Signer) Sign(g participant.Grant) (string, time.Time, error) {
 		livekit.TrackSource_CAMERA, livekit.TrackSource_MICROPHONE,
 		livekit.TrackSource_SCREEN_SHARE, livekit.TrackSource_SCREEN_SHARE_AUDIO,
 	})
-	meta, _ := json.Marshal(map[string]string{"role": g.Role}) // display only
 	token, err := auth.NewAccessToken(s.key, s.secret).
 		SetVideoGrant(grant).SetIdentity(g.Identity).SetName(g.Name).
-		SetMetadata(string(meta)).SetValidFor(s.ttl).ToJWT()
+		SetMetadata(roleMetadata(g.Role)).SetValidFor(s.ttl).ToJWT()
 	return token, s.now().Add(s.ttl), err
+}
+
+// roleMetadata is the participant metadata peers read the role from. Only
+// the server sets it (in the token, or UpdateParticipant on a role change).
+func roleMetadata(role string) string {
+	meta, _ := json.Marshal(map[string]string{"role": role})
+	return string(meta)
 }

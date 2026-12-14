@@ -115,6 +115,18 @@ func (q *Queries) ClearGhosts(ctx context.Context, arg ClearGhostsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const countCohosts = `-- name: CountCohosts :one
+SELECT count(*) FROM participants
+WHERE meeting_id = $1 AND role = 'cohost' AND status = 'admitted'
+`
+
+func (q *Queries) CountCohosts(ctx context.Context, meetingID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countCohosts, meetingID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFreshWaiting = `-- name: CountFreshWaiting :one
 SELECT count(*) FILTER (WHERE origin_hash = $2) AS by_origin,
        count(*) AS total
@@ -170,6 +182,26 @@ func (q *Queries) CountUnconnectedByOrigin(ctx context.Context, arg CountUnconne
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const demoteHost = `-- name: DemoteHost :execrows
+UPDATE participants SET role = 'cohost'
+WHERE id = $1 AND meeting_id = $2 AND role = 'host'
+`
+
+type DemoteHostParams struct {
+	ID        uuid.UUID
+	MeetingID uuid.UUID
+}
+
+// First half of a host transfer (same transaction as PromoteToHost): the
+// unique index participants_one_host allows the promotion only after this.
+func (q *Queries) DemoteHost(ctx context.Context, arg DemoteHostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, demoteHost, arg.ID, arg.MeetingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const denyAllWaiting = `-- name: DenyAllWaiting :many
@@ -228,17 +260,6 @@ func (q *Queries) FilterAdmitted(ctx context.Context, arg FilterAdmittedParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const getHostID = `-- name: GetHostID :one
-SELECT id FROM participants WHERE meeting_id = $1 AND role = 'host' LIMIT 1
-`
-
-func (q *Queries) GetHostID(ctx context.Context, meetingID uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getHostID, meetingID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
 }
 
 const getParticipant = `-- name: GetParticipant :one
@@ -385,6 +406,34 @@ func (q *Queries) ListFreshWaiting(ctx context.Context, meetingID uuid.UUID) ([]
 	return items, nil
 }
 
+const listModeratorIDs = `-- name: ListModeratorIDs :many
+SELECT id FROM participants
+WHERE meeting_id = $1 AND role IN ('host', 'cohost') AND status = 'admitted'
+ORDER BY role, id
+LIMIT 20
+`
+
+// Host and co-hosts: they are told when someone starts waiting.
+func (q *Queries) ListModeratorIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listModeratorIDs, meetingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOrigin = `-- name: LockOrigin :exec
 SELECT pg_advisory_xact_lock(hashtextextended(
   $1::uuid::text || encode($2::bytea, 'hex'), 0))
@@ -485,6 +534,40 @@ func (q *Queries) ParticipantExists(ctx context.Context, arg ParticipantExistsPa
 	return found, err
 }
 
+const promoteToHost = `-- name: PromoteToHost :one
+UPDATE participants SET role = 'host'
+WHERE id = $1 AND meeting_id = $2 AND status = 'admitted' AND role IN ('guest', 'cohost')
+RETURNING id, meeting_id, display_name, role, status, status_at, in_room, in_room_at, livekit_sid, lease_until, lease_count, origin_hash, reconcile_after, session_hash, created_at
+`
+
+type PromoteToHostParams struct {
+	ID        uuid.UUID
+	MeetingID uuid.UUID
+}
+
+func (q *Queries) PromoteToHost(ctx context.Context, arg PromoteToHostParams) (Participant, error) {
+	row := q.db.QueryRow(ctx, promoteToHost, arg.ID, arg.MeetingID)
+	var i Participant
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.DisplayName,
+		&i.Role,
+		&i.Status,
+		&i.StatusAt,
+		&i.InRoom,
+		&i.InRoomAt,
+		&i.LivekitSid,
+		&i.LeaseUntil,
+		&i.LeaseCount,
+		&i.OriginHash,
+		&i.ReconcileAfter,
+		&i.SessionHash,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const releaseLease = `-- name: ReleaseLease :exec
 UPDATE participants SET lease_until = now() WHERE id = $1
 `
@@ -497,7 +580,8 @@ func (q *Queries) ReleaseLease(ctx context.Context, id uuid.UUID) error {
 const removeGuest = `-- name: RemoveGuest :one
 WITH prev AS (
   SELECT t.id, t.status FROM participants t
-  WHERE t.id = $1 AND t.meeting_id = $2 AND t.role = 'guest'
+  WHERE t.id = $1 AND t.meeting_id = $2
+    AND (t.role = 'guest' OR (t.role = 'cohost' AND $3::bool))
     AND t.status IN ('admitted', 'waiting', 'left')
   FOR UPDATE
 )
@@ -507,13 +591,15 @@ RETURNING prev.status AS previous_status
 `
 
 type RemoveGuestParams struct {
-	ID        uuid.UUID
-	MeetingID uuid.UUID
+	ID          uuid.UUID
+	MeetingID   uuid.UUID
+	AllowCohost bool
 }
 
 // Single statement: guarded on role and status, returns the previous status.
+// Only the host may remove a co-host; nobody can remove the host.
 func (q *Queries) RemoveGuest(ctx context.Context, arg RemoveGuestParams) (ParticipantStatus, error) {
-	row := q.db.QueryRow(ctx, removeGuest, arg.ID, arg.MeetingID)
+	row := q.db.QueryRow(ctx, removeGuest, arg.ID, arg.MeetingID, arg.AllowCohost)
 	var previous_status ParticipantStatus
 	err := row.Scan(&previous_status)
 	return previous_status, err
@@ -546,6 +632,44 @@ func (q *Queries) RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]u
 		return nil, err
 	}
 	return items, nil
+}
+
+const setGuestRole = `-- name: SetGuestRole :one
+UPDATE participants SET role = $3
+WHERE id = $1 AND meeting_id = $2 AND status = 'admitted'
+  AND role IN ('guest', 'cohost') AND role <> $3
+RETURNING id, meeting_id, display_name, role, status, status_at, in_room, in_room_at, livekit_sid, lease_until, lease_count, origin_hash, reconcile_after, session_hash, created_at
+`
+
+type SetGuestRoleParams struct {
+	ID        uuid.UUID
+	MeetingID uuid.UUID
+	Role      ParticipantRole
+}
+
+// Promote a guest to co-host or demote a co-host to guest. Never touches the
+// host, and only admitted participants can hold a role.
+func (q *Queries) SetGuestRole(ctx context.Context, arg SetGuestRoleParams) (Participant, error) {
+	row := q.db.QueryRow(ctx, setGuestRole, arg.ID, arg.MeetingID, arg.Role)
+	var i Participant
+	err := row.Scan(
+		&i.ID,
+		&i.MeetingID,
+		&i.DisplayName,
+		&i.Role,
+		&i.Status,
+		&i.StatusAt,
+		&i.InRoom,
+		&i.InRoomAt,
+		&i.LivekitSid,
+		&i.LeaseUntil,
+		&i.LeaseCount,
+		&i.OriginHash,
+		&i.ReconcileAfter,
+		&i.SessionHash,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const setParticipantStatus = `-- name: SetParticipantStatus :one

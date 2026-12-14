@@ -99,11 +99,12 @@ func (m *memStore) ClaimLease(_ context.Context, id uuid.UUID, _ time.Duration) 
 	m.leases[id]++
 	return m.leases[id], false, nil
 }
-func (m *memStore) RemoveGuest(_ context.Context, _, _, target uuid.UUID) (access.Status, error) {
+func (m *memStore) RemoveGuest(_ context.Context, _, _, target uuid.UUID, allowCohost bool) (access.Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.byID[target]
-	if !ok || p.Role != access.RoleGuest || p.Status == access.StatusRemoved || p.Status == access.StatusDenied {
+	removable := ok && (p.Role == access.RoleGuest || (p.Role == access.RoleCohost && allowCohost))
+	if !removable || p.Status == access.StatusRemoved || p.Status == access.StatusDenied {
 		return "", errNotFound
 	}
 	prev := p.Status
@@ -111,7 +112,42 @@ func (m *memStore) RemoveGuest(_ context.Context, _, _, target uuid.UUID) (acces
 	m.audits = append(m.audits, "remove")
 	return prev, nil
 }
-func (m *memStore) HostID(context.Context, uuid.UUID) (uuid.UUID, error)  { return uuid.New(), nil }
+func (m *memStore) ModeratorIDs(context.Context, uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{uuid.New()}, nil
+}
+func (m *memStore) CountCohosts(context.Context, uuid.UUID) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for _, p := range m.byID {
+		if p.Role == access.RoleCohost {
+			n++
+		}
+	}
+	return n, nil
+}
+func (m *memStore) SetGuestRole(_ context.Context, _, _, target uuid.UUID, role access.Role) (Participant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.byID[target]
+	if !ok || p.Status != access.StatusAdmitted || p.Role == access.RoleHost || p.Role == role {
+		return Participant{}, errNotFound
+	}
+	p.Role = role
+	m.audits = append(m.audits, map[access.Role]string{access.RoleCohost: "promote", access.RoleGuest: "demote"}[role])
+	return *p, nil
+}
+func (m *memStore) TransferHost(_ context.Context, _, from, to uuid.UUID) (Participant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, t := m.byID[from], m.byID[to]
+	if f == nil || f.Role != access.RoleHost || t == nil || t.Status != access.StatusAdmitted {
+		return Participant{}, errNotFound
+	}
+	f.Role, t.Role = access.RoleCohost, access.RoleHost
+	m.audits = append(m.audits, "transfer_host")
+	return *t, nil
+}
 func (m *memStore) ReleaseLease(context.Context, uuid.UUID) error         { return nil }
 func (m *memStore) AnyoneInRoom(context.Context, uuid.UUID) (bool, error) { return false, nil }
 func (m *memStore) Audit(_ context.Context, _, _ uuid.UUID, a string, _ uuid.UUID) error {
@@ -171,7 +207,7 @@ func (f *fakeNotifier) Decided(_ context.Context, s access.Status, ids ...uuid.U
 		f.decided[id] = s
 	}
 }
-func (f *fakeNotifier) Waiting(context.Context, uuid.UUID, uuid.UUID) { f.waiting++ }
+func (f *fakeNotifier) Waiting(context.Context, uuid.UUID, []uuid.UUID) { f.waiting++ }
 
 type fakePasswords struct{ calls int }
 

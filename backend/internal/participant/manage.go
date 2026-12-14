@@ -77,10 +77,11 @@ func (s *Service) NotifyLeft(ctx context.Context, ids []uuid.UUID) {
 }
 
 // Remove revokes a guest's session in a single guarded statement (hosts can
-// never match). The caller (moderation) then removes the participant from
-// LiveKit; the webhook guard and reconciler cover failures.
-func (s *Service) Remove(ctx context.Context, meetingID, actor, target uuid.UUID) error {
-	previous, err := s.d.Store.RemoveGuest(ctx, meetingID, actor, target)
+// never match; co-hosts only when allowCohost). The caller (moderation) then
+// removes the participant from LiveKit; the webhook guard and reconciler
+// cover failures.
+func (s *Service) Remove(ctx context.Context, meetingID, actor, target uuid.UUID, allowCohost bool) error {
+	previous, err := s.d.Store.RemoveGuest(ctx, meetingID, actor, target, allowCohost)
 	if errors.Is(err, errNotFound) {
 		return s.explainNotRemovable(ctx, meetingID, target)
 	}
@@ -92,17 +93,22 @@ func (s *Service) Remove(ctx context.Context, meetingID, actor, target uuid.UUID
 
 func (s *Service) explainNotRemovable(ctx context.Context, meetingID, target uuid.UUID) error {
 	cur, err := s.d.Store.Get(ctx, meetingID, target)
-	if err == nil && cur.Role == access.RoleHost {
+	switch {
+	case err != nil:
+		return errNotFound
+	case cur.Role == access.RoleHost:
 		return errCannotRemoveHost
+	case cur.Role == access.RoleCohost:
+		return errCannotRemoveCo
 	}
 	return errNotFound
 }
 
 // Leave releases the caller's seat. The session is kept so the caller can
-// rejoin; hosts keep their admitted status (PLAN.md A9).
+// rejoin; hosts and co-hosts keep their admitted status (PLAN.md A9).
 func (s *Service) Leave(ctx context.Context, pr access.Principal) error {
 	return s.d.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.d.Store.ReleaseLease(ctx, pr.ParticipantID); err != nil || pr.Role == access.RoleHost {
+		if err := s.d.Store.ReleaseLease(ctx, pr.ParticipantID); err != nil || pr.Role.Moderates() {
 			return err
 		}
 		_, err := s.d.Store.Transition(ctx, Transition{
@@ -133,4 +139,43 @@ func (s *Service) RecordMute(ctx context.Context, meetingID, actor, target uuid.
 func (s *Service) CurrentStatus(ctx context.Context, pr access.Principal) (access.Status, error) {
 	p, err := s.d.Store.Get(ctx, pr.MeetingID, pr.ParticipantID)
 	return p.Status, err
+}
+
+// RoleOf returns a participant's role in the meeting.
+func (s *Service) RoleOf(ctx context.Context, meetingID, id uuid.UUID) (access.Role, error) {
+	p, err := s.d.Store.Get(ctx, meetingID, id)
+	return p.Role, err
+}
+
+// SetRole makes an admitted guest a co-host, or a co-host a guest again
+// (audited). At most maxCohosts co-hosts; only the host calls this, so the
+// count cannot race with another promotion.
+func (s *Service) SetRole(ctx context.Context, meetingID, actor, target uuid.UUID, role access.Role) (Participant, error) {
+	if role != access.RoleCohost && role != access.RoleGuest {
+		return Participant{}, errInvalidRole
+	}
+	if role == access.RoleCohost {
+		n, err := s.d.Store.CountCohosts(ctx, meetingID)
+		if err != nil {
+			return Participant{}, err
+		}
+		if n >= maxCohosts {
+			return Participant{}, errTooManyCohosts
+		}
+	}
+	p, err := s.d.Store.SetGuestRole(ctx, meetingID, actor, target, role)
+	if errors.Is(err, errNotFound) {
+		return Participant{}, errNotEligible
+	}
+	return p, err
+}
+
+// TransferHost hands the host role to an admitted participant; the old host
+// stays on as a co-host. One transaction, audited.
+func (s *Service) TransferHost(ctx context.Context, meetingID, from, to uuid.UUID) (Participant, error) {
+	p, err := s.d.Store.TransferHost(ctx, meetingID, from, to)
+	if errors.Is(err, errNotFound) {
+		return Participant{}, errNotEligible
+	}
+	return p, err
 }

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS participants_one_host;

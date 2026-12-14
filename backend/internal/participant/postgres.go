@@ -79,10 +79,12 @@ func (s *PGStore) Audit(ctx context.Context, meetingID, actor uuid.UUID, action 
 
 // RemoveGuest sets a guest to removed and audits it, returning the previous
 // status; errNotFound if no removable guest matched.
-func (s *PGStore) RemoveGuest(ctx context.Context, meetingID, actor, target uuid.UUID) (access.Status, error) {
+func (s *PGStore) RemoveGuest(ctx context.Context, meetingID, actor, target uuid.UUID, allowCohost bool) (access.Status, error) {
 	var prev access.Status
 	err := s.tx.InTx(ctx, func(ctx context.Context) error {
-		status, err := s.q(ctx).RemoveGuest(ctx, store.RemoveGuestParams{ID: target, MeetingID: meetingID})
+		status, err := s.q(ctx).RemoveGuest(ctx, store.RemoveGuestParams{
+			ID: target, MeetingID: meetingID, AllowCohost: allowCohost,
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
 		}
@@ -95,9 +97,53 @@ func (s *PGStore) RemoveGuest(ctx context.Context, meetingID, actor, target uuid
 	return prev, err
 }
 
-// HostID returns the meeting's host participant.
-func (s *PGStore) HostID(ctx context.Context, meetingID uuid.UUID) (uuid.UUID, error) {
-	return s.q(ctx).GetHostID(ctx, meetingID)
+// ModeratorIDs returns the meeting's host and co-hosts (at most 20).
+func (s *PGStore) ModeratorIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error) {
+	return s.q(ctx).ListModeratorIDs(ctx, meetingID)
+}
+
+// CountCohosts counts the meeting's admitted co-hosts.
+func (s *PGStore) CountCohosts(ctx context.Context, meetingID uuid.UUID) (int64, error) {
+	return s.q(ctx).CountCohosts(ctx, meetingID)
+}
+
+// SetGuestRole promotes a guest to co-host or demotes a co-host, audited;
+// errNotFound if no admitted guest or co-host with another role matched.
+func (s *PGStore) SetGuestRole(ctx context.Context, meetingID, actor, target uuid.UUID, role access.Role) (Participant, error) {
+	var p Participant
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
+		p, err = toParticipant(s.q(ctx).SetGuestRole(ctx, store.SetGuestRoleParams{
+			ID: target, MeetingID: meetingID, Role: store.ParticipantRole(role),
+		}))
+		if err != nil {
+			return err
+		}
+		action := map[access.Role]string{access.RoleCohost: "promote", access.RoleGuest: "demote"}[role]
+		return s.audit(ctx, meetingID, &actor, action, &target)
+	})
+	return p, err
+}
+
+// TransferHost demotes the host to co-host and promotes `to`, audited, in
+// one transaction (the one-host index requires this order).
+func (s *PGStore) TransferHost(ctx context.Context, meetingID, from, to uuid.UUID) (Participant, error) {
+	var p Participant
+	err := s.tx.InTx(ctx, func(ctx context.Context) error {
+		n, err := s.q(ctx).DemoteHost(ctx, store.DemoteHostParams{ID: from, MeetingID: meetingID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errNotFound // the caller is no longer the host
+		}
+		p, err = toParticipant(s.q(ctx).PromoteToHost(ctx, store.PromoteToHostParams{ID: to, MeetingID: meetingID}))
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, meetingID, &from, "transfer_host", &to)
+	})
+	return p, err
 }
 
 // CountWaiting counts fresh waiting entries for an origin and in total.

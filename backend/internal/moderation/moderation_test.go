@@ -17,6 +17,24 @@ import (
 type fakeParts struct {
 	removed, admitted, reverified, notified int
 	reverifyErr                             error
+	roles                                   map[uuid.UUID]access.Role
+	allowCohost                             bool
+	transfers, roleChanges                  int
+}
+
+func (f *fakeParts) RoleOf(_ context.Context, _, id uuid.UUID) (access.Role, error) {
+	if r, ok := f.roles[id]; ok {
+		return r, nil
+	}
+	return access.RoleGuest, nil
+}
+func (f *fakeParts) SetRole(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, access.Role) (participant.Participant, error) {
+	f.roleChanges++
+	return participant.Participant{}, nil
+}
+func (f *fakeParts) TransferHost(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (participant.Participant, error) {
+	f.transfers++
+	return participant.Participant{}, nil
 }
 
 func (f *fakeParts) Admit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
@@ -24,7 +42,8 @@ func (f *fakeParts) Admit(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) erro
 	return nil
 }
 func (f *fakeParts) Deny(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error { return nil }
-func (f *fakeParts) Remove(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
+func (f *fakeParts) Remove(_ context.Context, _, _, _ uuid.UUID, allowCohost bool) error {
+	f.allowCohost = allowCohost
 	f.removed++
 	return nil
 }
@@ -52,7 +71,17 @@ func (f *fakeMeetings) UpdateSettings(ctx context.Context, _, _ uuid.UUID, _ mee
 func (f *fakeMeetings) End(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return true, nil }
 func (f *fakeMeetings) MarkRoomClosed(context.Context, uuid.UUID) error         { f.closed = true; return nil }
 
-type fakeRoom struct{ err error }
+type fakeRoom struct {
+	err   error
+	roles *[]string
+}
+
+func (f fakeRoom) SetRole(_ context.Context, _, identity, role string) error {
+	if f.roles != nil {
+		*f.roles = append(*f.roles, identity+"="+role)
+	}
+	return f.err
+}
 
 func (f fakeRoom) RemoveParticipant(context.Context, string, string) error  { return f.err }
 func (f fakeRoom) MuteSource(context.Context, string, string, string) error { return f.err }
@@ -159,5 +188,74 @@ func TestReverifyFailureFailsPasswordChange(t *testing.T) {
 	}
 	if parts.notified != 0 {
 		t.Fatal("waiters notified for a change that did not commit")
+	}
+}
+
+func TestOnlyTheHostChangesRoles(t *testing.T) {
+	parts := &fakeParts{}
+	svc := NewService(parts, &fakeMeetings{}, fakeRoom{}, fakeChat{}, time.Second)
+	ctx := context.Background()
+	for _, role := range []access.Role{access.RoleGuest, access.RoleCohost} {
+		pr := principal(role)
+		err1 := svc.SetRole(ctx, pr, uuid.New(), access.RoleCohost)
+		err2 := svc.TransferHost(ctx, pr, uuid.New())
+		_, err3 := svc.End(ctx, pr)
+		for i, err := range []error{err1, err2, err3} {
+			if !apperr.IsKind(err, apperr.KindForbidden) {
+				t.Fatalf("%s check %d: want forbidden, got %v", role, i, err)
+			}
+		}
+	}
+	if parts.roleChanges+parts.transfers != 0 {
+		t.Fatal("no role may change for non-hosts")
+	}
+}
+
+func TestCohostsModerateGuestsOnly(t *testing.T) {
+	host, other := uuid.New(), uuid.New()
+	parts := &fakeParts{roles: map[uuid.UUID]access.Role{host: access.RoleHost, other: access.RoleCohost}}
+	svc := NewService(parts, &fakeMeetings{}, fakeRoom{}, fakeChat{}, time.Second)
+	ctx := context.Background()
+	co := principal(access.RoleCohost)
+	if err := svc.Admit(ctx, co, uuid.New()); err != nil {
+		t.Fatalf("co-hosts admit: %v", err)
+	}
+	if err := svc.Mute(ctx, co, uuid.New(), "microphone"); err != nil {
+		t.Fatalf("co-hosts mute guests: %v", err)
+	}
+	for _, target := range []uuid.UUID{host, other} {
+		if err := svc.Mute(ctx, co, target, "microphone"); !apperr.IsKind(err, apperr.KindForbidden) {
+			t.Fatalf("co-host muting a moderator: want forbidden, got %v", err)
+		}
+	}
+	if _, err := svc.Remove(ctx, co, uuid.New()); err != nil || parts.allowCohost {
+		t.Fatalf("co-hosts remove guests only (err %v, allowCohost %v)", err, parts.allowCohost)
+	}
+	if _, err := svc.Remove(ctx, principal(access.RoleHost), other); err != nil || !parts.allowCohost {
+		t.Fatal("the host may remove co-hosts")
+	}
+}
+
+func TestTransferUpdatesBothRolesInLiveKit(t *testing.T) {
+	var roles []string
+	parts := &fakeParts{}
+	svc := NewService(parts, &fakeMeetings{}, fakeRoom{roles: &roles}, fakeChat{}, time.Second)
+	host := principal(access.RoleHost)
+	if err := svc.TransferHost(context.Background(), host, host.ParticipantID); err == nil {
+		t.Fatal("transferring to yourself must be rejected")
+	}
+	target := uuid.New()
+	if err := svc.TransferHost(context.Background(), host, target); err != nil {
+		t.Fatal(err)
+	}
+	if parts.transfers != 1 || len(roles) != 2 {
+		t.Fatalf("transfers %d, livekit updates %v", parts.transfers, roles)
+	}
+}
+
+func TestRoleChangeSurvivesLiveKitOutage(t *testing.T) {
+	svc := NewService(&fakeParts{}, &fakeMeetings{}, fakeRoom{err: errors.New("down")}, fakeChat{}, time.Millisecond)
+	if err := svc.SetRole(context.Background(), principal(access.RoleHost), uuid.New(), access.RoleCohost); err != nil {
+		t.Fatalf("committed role change must succeed without LiveKit: %v", err)
 	}
 }

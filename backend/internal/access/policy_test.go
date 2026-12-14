@@ -36,6 +36,12 @@ func TestCanMatrix(t *testing.T) {
 		{"left guest must rejoin first", open(RoleGuest, StatusLeft), ActionJoinMedia, false},
 		{"expired meeting blocks host", expired, ActionModerate, false},
 		{"ended meeting blocks host", ended, ActionJoinMedia, false},
+		{"co-host moderates", open(RoleCohost, StatusAdmitted), ActionModerate, true},
+		{"co-host cannot end", open(RoleCohost, StatusAdmitted), ActionEnd, false},
+		{"co-host cannot change roles", open(RoleCohost, StatusAdmitted), ActionRoles, false},
+		{"co-host joins media", open(RoleCohost, StatusAdmitted), ActionJoinMedia, true},
+		{"host changes roles", open(RoleHost, StatusAdmitted), ActionRoles, true},
+		{"guest cannot change roles", open(RoleGuest, StatusAdmitted), ActionRoles, false},
 		{"unknown action denied", open(RoleHost, StatusAdmitted), Action("delete_everything"), false},
 	}
 	for _, tt := range tests {

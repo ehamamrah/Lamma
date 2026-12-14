@@ -16,11 +16,14 @@ type Store interface {
 	Insert(ctx context.Context, n NewParticipant) (Participant, error)
 	Get(ctx context.Context, meetingID, id uuid.UUID) (Participant, error)
 	Transition(ctx context.Context, t Transition) (Participant, error)
-	RemoveGuest(ctx context.Context, meetingID, actor, target uuid.UUID) (previous access.Status, err error)
+	RemoveGuest(ctx context.Context, meetingID, actor, target uuid.UUID, allowCohost bool) (previous access.Status, err error)
 	CountWaiting(ctx context.Context, meetingID uuid.UUID, origin []byte) (byOrigin, total int64, err error)
 	ListWaiting(ctx context.Context, meetingID uuid.UUID) ([]Participant, error)
 	DenyAllWaiting(ctx context.Context, meetingID, actor uuid.UUID) ([]uuid.UUID, error)
-	HostID(ctx context.Context, meetingID uuid.UUID) (uuid.UUID, error)
+	ModeratorIDs(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error)
+	CountCohosts(ctx context.Context, meetingID uuid.UUID) (int64, error)
+	SetGuestRole(ctx context.Context, meetingID, actor, target uuid.UUID, role access.Role) (Participant, error)
+	TransferHost(ctx context.Context, meetingID, from, to uuid.UUID) (Participant, error)
 	ReleaseLease(ctx context.Context, id uuid.UUID) error
 	RequireReverify(ctx context.Context, meetingID uuid.UUID) ([]uuid.UUID, error)
 	Audit(ctx context.Context, meetingID, actor uuid.UUID, action string, target uuid.UUID) error
@@ -58,7 +61,7 @@ type MeetingLookup interface {
 // Notifier delivers waiting-room events (best effort, after commit).
 type Notifier interface {
 	Decided(ctx context.Context, decision access.Status, participantIDs ...uuid.UUID)
-	Waiting(ctx context.Context, meetingID, hostID uuid.UUID)
+	Waiting(ctx context.Context, meetingID uuid.UUID, moderators []uuid.UUID)
 }
 
 // PasswordVerifier checks meeting passwords (argon2 gate).

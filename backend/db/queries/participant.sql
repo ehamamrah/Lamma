@@ -15,14 +15,43 @@ SELECT * FROM participants WHERE id = $1 AND meeting_id = $2;
 -- name: ParticipantExists :one
 SELECT EXISTS (SELECT 1 FROM participants WHERE id = $1 AND meeting_id = $2) AS found;
 
--- name: GetHostID :one
-SELECT id FROM participants WHERE meeting_id = $1 AND role = 'host' LIMIT 1;
+-- name: ListModeratorIDs :many
+-- Host and co-hosts: they are told when someone starts waiting.
+SELECT id FROM participants
+WHERE meeting_id = $1 AND role IN ('host', 'cohost') AND status = 'admitted'
+ORDER BY role, id
+LIMIT 20;
+
+-- name: CountCohosts :one
+SELECT count(*) FROM participants
+WHERE meeting_id = $1 AND role = 'cohost' AND status = 'admitted';
+
+-- name: SetGuestRole :one
+-- Promote a guest to co-host or demote a co-host to guest. Never touches the
+-- host, and only admitted participants can hold a role.
+UPDATE participants SET role = sqlc.arg(role)
+WHERE id = $1 AND meeting_id = $2 AND status = 'admitted'
+  AND role IN ('guest', 'cohost') AND role <> sqlc.arg(role)
+RETURNING *;
+
+-- name: DemoteHost :execrows
+-- First half of a host transfer (same transaction as PromoteToHost): the
+-- unique index participants_one_host allows the promotion only after this.
+UPDATE participants SET role = 'cohost'
+WHERE id = $1 AND meeting_id = $2 AND role = 'host';
+
+-- name: PromoteToHost :one
+UPDATE participants SET role = 'host'
+WHERE id = $1 AND meeting_id = $2 AND status = 'admitted' AND role IN ('guest', 'cohost')
+RETURNING *;
 
 -- name: RemoveGuest :one
 -- Single statement: guarded on role and status, returns the previous status.
+-- Only the host may remove a co-host; nobody can remove the host.
 WITH prev AS (
   SELECT t.id, t.status FROM participants t
-  WHERE t.id = sqlc.arg(id) AND t.meeting_id = sqlc.arg(meeting_id) AND t.role = 'guest'
+  WHERE t.id = sqlc.arg(id) AND t.meeting_id = sqlc.arg(meeting_id)
+    AND (t.role = 'guest' OR (t.role = 'cohost' AND sqlc.arg(allow_cohost)::bool))
     AND t.status IN ('admitted', 'waiting', 'left')
   FOR UPDATE
 )

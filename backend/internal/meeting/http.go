@@ -118,14 +118,14 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) {
 }
 
 // lookupDTO tailors public info to the caller: a private meeting's title is
-// for those who know the password (SP9-12); attack status is for the host.
+// for those who know the password (SP9-12); attack status is for the host and co-hosts.
 func (h *Handler) lookupDTO(r *http.Request, m Meeting) DTO {
 	dto := h.toDTO(m, false)
 	pr, member := access.FromContext(r.Context())
 	if m.RequiresPassword() && !member {
 		dto.Title = ""
 	}
-	if member && pr.Role == access.RoleHost {
+	if member && pr.Role.Moderates() {
 		dto.PasswordUnderAttack = &m.UnderAttack
 	}
 	return dto

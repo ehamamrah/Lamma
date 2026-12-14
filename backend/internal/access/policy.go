@@ -14,9 +14,13 @@ type Role string
 
 // Roles.
 const (
-	RoleHost  Role = "host"
-	RoleGuest Role = "guest"
+	RoleHost   Role = "host"
+	RoleCohost Role = "cohost" // moderates; cannot end the meeting or change roles
+	RoleGuest  Role = "guest"
 )
+
+// Moderates reports whether r may moderate (host or co-host).
+func (r Role) Moderates() bool { return r == RoleHost || r == RoleCohost }
 
 // Status of a participant within one meeting.
 type Status string
@@ -60,16 +64,18 @@ const (
 	ActionModerate  Action = "moderate" // admit, deny, remove, mute, settings
 	ActionEnd       Action = "end"
 	ActionAwait     Action = "await" // waiting-room event stream
+	ActionRoles     Action = "roles" // make co-hosts, hand over the host role
 )
 
 // policy lists which roles may perform each action. Every action except
 // ActionAwait additionally requires the admitted status and an open meeting.
 var policy = map[Action][]Role{
-	ActionJoinMedia: {RoleHost, RoleGuest},
-	ActionChat:      {RoleHost, RoleGuest},
-	ActionModerate:  {RoleHost},
+	ActionJoinMedia: {RoleHost, RoleCohost, RoleGuest},
+	ActionChat:      {RoleHost, RoleCohost, RoleGuest},
+	ActionModerate:  {RoleHost, RoleCohost},
 	ActionEnd:       {RoleHost},
-	ActionAwait:     {RoleHost, RoleGuest},
+	ActionAwait:     {RoleHost, RoleCohost, RoleGuest},
+	ActionRoles:     {RoleHost},
 }
 
 // Can reports whether p may perform a at time now.

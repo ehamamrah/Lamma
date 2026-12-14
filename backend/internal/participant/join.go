@@ -201,18 +201,18 @@ func (s *Service) checkWaitingCaps(ctx context.Context, meetingID uuid.UUID, ori
 const notifyTimeout = time.Second
 
 // afterEntry runs post-commit side effects: a waiting participant triggers a
-// signal to the host only (not the whole room).
+// signal to the host and co-hosts only (not the whole room).
 func (s *Service) afterEntry(ctx context.Context, p Participant) {
 	if p.Status != access.StatusWaiting {
 		return
 	}
-	host, err := s.d.Store.HostID(ctx, p.MeetingID)
-	if err != nil {
+	mods, err := s.d.Store.ModeratorIDs(ctx, p.MeetingID)
+	if err != nil || len(mods) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), notifyTimeout)
 	defer cancel()
-	s.d.Notifier.Waiting(ctx, p.MeetingID, host)
+	s.d.Notifier.Waiting(ctx, p.MeetingID, mods)
 }
 
 // resume handles a join from a caller who already holds a session.

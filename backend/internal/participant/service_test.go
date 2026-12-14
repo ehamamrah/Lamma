@@ -375,10 +375,10 @@ func TestModerationStateChanges(t *testing.T) {
 	if err := h.svc.Admit(ctx, m.ID, host.ID, waiter.ID); codeOf(err) != "not_waiting" {
 		t.Fatalf("admitting twice: got %v", err)
 	}
-	if err := h.svc.Remove(ctx, m.ID, host.ID, host.ID); codeOf(err) != "cannot_remove_host" {
+	if err := h.svc.Remove(ctx, m.ID, host.ID, host.ID, true); codeOf(err) != "cannot_remove_host" {
 		t.Fatalf("removing host: got %v", err)
 	}
-	if err := h.svc.Remove(ctx, m.ID, host.ID, waiter.ID); err != nil {
+	if err := h.svc.Remove(ctx, m.ID, host.ID, waiter.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.store.audits; len(got) != 2 || got[0] != "admit" || got[1] != "remove" {
@@ -394,5 +394,68 @@ func TestHostNeverLockedOutByLeases(t *testing.T) {
 		if _, err := h.seats.IssueToken(context.Background(), principalFor(p, m)); err != nil {
 			t.Fatalf("host token %d rejected: %v", i, err)
 		}
+	}
+}
+
+func TestRolesAndHostTransfer(t *testing.T) {
+	m := testMeeting()
+	h := newHarness(m, MeetingLock{})
+	ctx := context.Background()
+	add := func(role access.Role, st access.Status) Participant {
+		p, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: role, Status: st})
+		return p
+	}
+	host, guest, waiter := add(access.RoleHost, access.StatusAdmitted),
+		add(access.RoleGuest, access.StatusAdmitted), add(access.RoleGuest, access.StatusWaiting)
+
+	if _, err := h.svc.SetRole(ctx, m.ID, host.ID, guest.ID, access.RoleHost); codeOf(err) != "invalid_role" {
+		t.Fatalf("SetRole cannot make hosts: got %v", err)
+	}
+	if _, err := h.svc.SetRole(ctx, m.ID, host.ID, waiter.ID, access.RoleCohost); codeOf(err) != "not_eligible" {
+		t.Fatalf("waiting guests cannot be promoted: got %v", err)
+	}
+	if _, err := h.svc.SetRole(ctx, m.ID, host.ID, guest.ID, access.RoleCohost); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.Remove(ctx, m.ID, uuid.New(), guest.ID, false); codeOf(err) != "cannot_remove_cohost" {
+		t.Fatalf("co-hosts cannot remove co-hosts: got %v", err)
+	}
+	if _, err := h.svc.TransferHost(ctx, m.ID, guest.ID, host.ID); codeOf(err) != "not_eligible" {
+		t.Fatalf("only the host can hand over: got %v", err)
+	}
+	if _, err := h.svc.TransferHost(ctx, m.ID, host.ID, guest.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := h.svc.RoleOf(ctx, m.ID, host.ID); r != access.RoleCohost {
+		t.Fatalf("old host should be a co-host, is %s", r)
+	}
+	if got := h.store.audits; len(got) != 2 || got[0] != "promote" || got[1] != "transfer_host" {
+		t.Fatalf("audit trail = %v", got)
+	}
+}
+
+func TestCohostCap(t *testing.T) {
+	m := testMeeting()
+	h := newHarness(m, MeetingLock{})
+	ctx := context.Background()
+	for range maxCohosts {
+		p, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleCohost, Status: access.StatusAdmitted})
+		_ = p
+	}
+	g, _ := h.store.Insert(ctx, NewParticipant{MeetingID: m.ID, Role: access.RoleGuest, Status: access.StatusAdmitted})
+	if _, err := h.svc.SetRole(ctx, m.ID, uuid.New(), g.ID, access.RoleCohost); codeOf(err) != "too_many_cohosts" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCohostsKeepTheirPlaceWhenLeaving(t *testing.T) {
+	m := testMeeting()
+	h := newHarness(m, MeetingLock{})
+	p, _ := h.store.Insert(context.Background(), NewParticipant{MeetingID: m.ID, Role: access.RoleCohost, Status: access.StatusAdmitted})
+	if err := h.svc.Leave(context.Background(), principalFor(p, m)); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := h.store.Get(context.Background(), m.ID, p.ID); cur.Status != access.StatusAdmitted {
+		t.Fatalf("co-host status after leave = %s", cur.Status)
 	}
 }

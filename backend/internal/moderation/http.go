@@ -31,8 +31,9 @@ func NewHandler(svc *Service, limit func(http.Handler) http.Handler, passwordCha
 	return &Handler{svc: svc, limit: limit, passwordChange: passwordChange}
 }
 
-// Routes registers the moderation endpoints. Every route requires a host
-// session (middleware) and the service re-checks the policy.
+// Routes registers the moderation endpoints. Every route requires a host or
+// co-host session (middleware; roles and ending are host-only) and the
+// service re-checks the policy.
 func (h *Handler) Routes(r chi.Router) {
 	r.With(access.Require(access.ActionModerate)).Get("/participants", h.listWaiting)
 	r.Group(func(r chi.Router) {
@@ -44,7 +45,33 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/participants/{id}/mute", h.mute)
 		r.Patch("/settings", h.settings)
 	})
+	r.Group(func(r chi.Router) {
+		r.Use(access.Require(access.ActionRoles), h.limit)
+		r.Post("/participants/{id}/role", h.role)
+		r.Post("/participants/{id}/make-host", h.target(h.svc.TransferHost))
+	})
 	r.With(access.Require(access.ActionEnd), h.limit).Post("/end", h.end)
+}
+
+type roleRequest struct {
+	Role string `json:"role"`
+}
+
+func (h *Handler) role(w http.ResponseWriter, r *http.Request) {
+	var req roleRequest
+	id, err := targetID(r)
+	if err == nil {
+		err = httpx.Decode(w, r, &req)
+	}
+	if err == nil {
+		pr, _ := access.FromContext(r.Context())
+		err = h.svc.SetRole(r.Context(), pr, id, access.Role(req.Role))
+	}
+	if err != nil {
+		httpx.Error(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 var errBadID = apperr.New(apperr.KindInvalid, "invalid_participant_id", "Invalid participant id.")

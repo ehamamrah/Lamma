@@ -114,7 +114,7 @@ func (c *container) workers() []Worker {
 }
 
 // notifier delivers waiting-room events: decisions via the Redis hub, and a
-// "someone is waiting" signal to the host only, via LiveKit.
+// "someone is waiting" signal to the host and co-hosts only, via LiveKit.
 type notifier struct {
 	hub *admission.Hub
 	lk  *realtime.Client
@@ -124,8 +124,12 @@ func (n notifier) Decided(ctx context.Context, s access.Status, ids ...uuid.UUID
 	n.hub.Decided(ctx, s, ids...)
 }
 
-func (n notifier) Waiting(ctx context.Context, meetingID, hostID uuid.UUID) {
-	err := n.lk.SendData(ctx, meetingID.String(), "lamma.waiting", []byte(`{"type":"waiting"}`), hostID.String())
+func (n notifier) Waiting(ctx context.Context, meetingID uuid.UUID, moderators []uuid.UUID) {
+	to := make([]string, len(moderators))
+	for i, id := range moderators {
+		to[i] = id.String()
+	}
+	err := n.lk.SendData(ctx, meetingID.String(), "lamma.waiting", []byte(`{"type":"waiting"}`), to...)
 	if err != nil {
 		slog.DebugContext(ctx, "waiting notification not delivered", slog.Any("error", err))
 	}

@@ -1,0 +1,1 @@
+ALTER TABLE moderation_events VALIDATE CONSTRAINT moderation_events_action_check;

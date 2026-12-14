@@ -48,6 +48,7 @@ const (
 	maxWaitingPerMeeting        = 50
 	maxUnconnectedPerOrigin     = 3
 	maxLeasesWithoutConnecting  = 3
+	maxCohosts                  = 10
 )
 
 // Errors returned by the participant module.
@@ -63,5 +64,9 @@ var (
 	errTooManyPending   = apperr.New(apperr.KindRateLimited, "too_many_pending", "Too many unconnected joins from your network.").WithRetry(time.Minute)
 	errNotWaiting       = apperr.New(apperr.KindConflict, "not_waiting", "That participant is not in the waiting room.")
 	errCannotRemoveHost = apperr.New(apperr.KindForbidden, "cannot_remove_host", "The host cannot be removed.")
+	errCannotRemoveCo   = apperr.New(apperr.KindForbidden, "cannot_remove_cohost", "Only the host can remove a co-host.")
+	errNotEligible      = apperr.New(apperr.KindConflict, "not_eligible", "Only guests in the meeting can be given a role.")
+	errTooManyCohosts   = apperr.New(apperr.KindConflict, "too_many_cohosts", "A meeting can have at most 10 co-hosts.")
+	errInvalidRole      = apperr.New(apperr.KindInvalid, "invalid_role", "Role must be cohost or guest.")
 	errNotFound         = apperr.New(apperr.KindNotFound, "participant_not_found", "Participant not found.")
 )

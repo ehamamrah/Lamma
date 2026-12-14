@@ -59,7 +59,7 @@ func (signer) Sign(g participant.Grant) (string, time.Time, error) { return "t",
 type notifier struct{}
 
 func (notifier) Decided(context.Context, access.Status, ...uuid.UUID) {}
-func (notifier) Waiting(context.Context, uuid.UUID, uuid.UUID)        {}
+func (notifier) Waiting(context.Context, uuid.UUID, []uuid.UUID)      {}
 
 type env struct {
 	tx       *postgres.TxManager
@@ -352,5 +352,41 @@ func TestAttackFlagAndReverify(t *testing.T) {
 	_, err := e.parts.Join(ctx, participant.JoinInput{Code: m.Code, Session: &away, Origin: []byte{6}})
 	if ae, _ := apperr.As(err); ae == nil || ae.Code != "password_required" {
 		t.Fatalf("disconnected guest kept access after the change: %v", err)
+	}
+}
+
+// TestHostTransferKeepsOneHost checks the demote-then-promote order against
+// the one-host unique index, and that role changes are guarded and audited.
+func TestHostTransferKeepsOneHost(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.createMeeting(t, false)
+	host, err := e.parts.RegisterHost(ctx, m.ID, "Host", []byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := e.join(t, m, 2)
+	if _, err := e.parts.SetRole(ctx, m.ID, host.ParticipantID, guest.ParticipantID, access.RoleCohost); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.parts.SetRole(ctx, m.ID, host.ParticipantID, guest.ParticipantID, access.RoleCohost); err == nil {
+		t.Fatal("promoting a co-host again must fail")
+	}
+	if _, err := e.parts.TransferHost(ctx, m.ID, host.ParticipantID, guest.ParticipantID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.parts.TransferHost(ctx, m.ID, host.ParticipantID, guest.ParticipantID); err == nil {
+		t.Fatal("the old host can no longer hand over")
+	}
+	ids, err := e.store.ModeratorIDs(ctx, m.ID)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("moderators = %v, %v", ids, err)
+	}
+	if role, _ := e.parts.RoleOf(ctx, m.ID, guest.ParticipantID); role != access.RoleHost {
+		t.Fatalf("new host role = %s", role)
+	}
+	other := e.createMeeting(t, false)
+	if _, err := e.parts.SetRole(ctx, other.ID, guest.ParticipantID, host.ParticipantID, access.RoleGuest); err == nil {
+		t.Fatal("cross-meeting role change must not match (IDOR)")
 	}
 }

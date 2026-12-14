@@ -6,7 +6,7 @@ import {
   RoomAudioRenderer,
   StartAudio,
 } from '@livekit/components-react';
-import { BarChart3, Circle, PenLine, Shield } from 'lucide-react';
+import { BarChart3, Circle, PenLine, Shield, Tv } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/shared/ui/alert';
 import { cn } from '@/shared/lib/utils';
@@ -28,6 +28,7 @@ import { useHandsHost } from '@/features/hands/useHands';
 import { PollCard } from '@/features/polls/PollCard';
 import { PollPanel } from '@/features/polls/PollPanel';
 import { usePollHost } from '@/features/polls/usePolls';
+import { WatchPanel } from '@/features/watch/WatchPanel';
 import { EffectsPicker } from '@/features/effects/EffectsPicker';
 import { processorIfActive, useRoomCameraEffects } from '@/features/effects/useCameraEffects';
 import type { Action } from './actions';
@@ -104,7 +105,7 @@ function RoomLayout({ code }: { code: string }) {
     <>
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1 p-1 md:p-2">
-          <Stage />
+          <Stage isHost={isHost} />
           <HandsQueue isHost={isHost} />
           <PollCard isHost={isHost} />
           <ReactionOverlay />
@@ -120,6 +121,7 @@ function RoomLayout({ code }: { code: string }) {
           {panel === 'chat' && <ChatPanel code={code} onClose={() => setPanel(null)} />}
           {panel === 'people' && <ParticipantsPanel code={code} onClose={() => setPanel(null)} />}
           {panel === 'poll' && <PollPanel onClose={() => setPanel(null)} />}
+          {panel === 'watch' && <WatchPanel onClose={() => setPanel(null)} />}
           {panel === 'effects' && (
             <div className="flex h-full flex-col">
               <PanelHeader title="Effects" onClose={() => setPanel(null)} />
@@ -163,6 +165,13 @@ function HostControls(props: BarProps) {
       icon: <BarChart3 />,
       active: props.panel === 'poll',
       onClick: () => props.onPanel(props.panel === 'poll' ? null : 'poll'),
+    },
+    {
+      key: 'watch',
+      label: 'Watch together',
+      icon: <Tv />,
+      active: props.panel === 'watch',
+      onClick: () => props.onPanel(props.panel === 'watch' ? null : 'watch'),
     },
     {
       key: 'host',

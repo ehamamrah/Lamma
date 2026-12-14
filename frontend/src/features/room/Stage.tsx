@@ -13,13 +13,15 @@ import { useCollabStore } from '@/stores/collab';
 import { Whiteboard } from '@/features/whiteboard/Whiteboard';
 import { spotlightChannel, useLayoutPref } from '@/features/spotlight/spotlight';
 import { useSpeakerFocus } from '@/features/spotlight/useSpeakerFocus';
+import { WatchStage } from '@/features/watch/WatchStage';
+import { watchChannel } from '@/features/watch/watch';
 
 /**
- * Grid of cameras. The whiteboard, a screen share, the host's spotlight or
+ * Grid of cameras. The whiteboard, a shared video, a screen share, the host's spotlight or
  * (in speaker view) the active speaker takes focus, in that order, with the
  * other cameras in a strip: beside it on desktop, below it on phones.
  */
-export function Stage() {
+export function Stage({ isHost }: { isHost: boolean }) {
   const tracks = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
@@ -28,6 +30,7 @@ export function Stage() {
     { onlySubscribed: false },
   );
   const board = useCollabStore((s) => s.host.board !== 'off');
+  const watching = watchChannel.use((s) => s.state.watch !== null);
   const screen = tracks.find((t) => t.source === Track.Source.ScreenShare);
   const spotlight = spotlightChannel.use((s) => s.state.id);
   const speakerView = useLayoutPref((s) => s.layout === 'speaker');
@@ -42,6 +45,12 @@ export function Stage() {
     return (
       <Focused strip={tracks}>
         <Whiteboard />
+      </Focused>
+    );
+  if (watching)
+    return (
+      <Focused strip={tracks}>
+        <WatchStage isHost={isHost} />
       </Focused>
     );
   if (focus) {

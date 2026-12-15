@@ -25,7 +25,10 @@ function readPref(): boolean {
   }
 }
 
+const CLIP_MS = 4_000; // longer than any clip
 let ctx: AudioContext | null = null;
+let sleep: ReturnType<typeof setTimeout> | undefined;
+let noiseBuffer: AudioBuffer | null = null;
 
 /** Plays a clip with WebAudio. Best effort: silent if audio is unavailable. */
 export function playSound(sound: Sound) {
@@ -36,15 +39,21 @@ export function playSound(sound: Sound) {
   out.gain.value = 0.25;
   out.connect(ctx.destination);
   CLIPS[sound](ctx, out, ctx.currentTime);
-  setTimeout(() => out.disconnect(), 4_000);
+  setTimeout(() => out.disconnect(), CLIP_MS);
+  // An idle context keeps the audio hardware awake; sleep until the next clip.
+  clearTimeout(sleep);
+  sleep = setTimeout(() => void ctx?.suspend().catch(() => undefined), CLIP_MS + 500);
 }
 
 type Clip = (c: AudioContext, out: AudioNode, t: number) => void;
 
+/** Two shared seconds of noise: an applause plays 90 slices of it. */
 function noise(c: AudioContext): AudioBuffer {
-  const buf = c.createBuffer(1, c.sampleRate, c.sampleRate);
+  if (noiseBuffer) return noiseBuffer;
+  const buf = c.createBuffer(1, 2 * c.sampleRate, c.sampleRate);
   const data = buf.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  noiseBuffer = buf;
   return buf;
 }
 
@@ -59,7 +68,8 @@ function hit(c: AudioContext, out: AudioNode, t: number, freq: number, dur: numb
   env.gain.setValueAtTime(vol, t);
   env.gain.exponentialRampToValueAtTime(0.001, t + dur);
   src.connect(filter).connect(env).connect(out);
-  src.start(t);
+  // A random slice, so repeated hits don't sound identical (dur is under 1.2 s).
+  src.start(t, Math.random() * 0.8);
   src.stop(t + dur);
 }
 

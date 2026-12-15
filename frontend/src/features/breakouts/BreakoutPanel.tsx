@@ -1,4 +1,5 @@
 import { useParticipants, useRoomContext } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
 import { Shuffle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/shared/ui/button';
@@ -12,6 +13,8 @@ import {
   defaultRooms,
   roomName,
 } from './breakouts';
+
+const NAME_EVENTS = [RoomEvent.ParticipantNameChanged];
 
 /** Host: set up rooms, assign people, open, visit and close them. */
 export function BreakoutPanel({ onClose }: { onClose: () => void }) {
@@ -70,7 +73,7 @@ function Setup() {
 
 function Rooms() {
   const b = breakoutChannel.use((s) => s.state);
-  const people = useParticipants();
+  const people = useParticipants({ updateOnlyOn: NAME_EVENTS });
   const room = useRoomContext();
   const me = room.localParticipant.identity;
   const groups = [0, ...b.rooms.map((_, i) => i + 1)];
@@ -123,7 +126,7 @@ function Rooms() {
 
 /** Everyone else in the meeting (the host stays in the main room by default). */
 function useOthers(): string[] {
-  return useParticipants()
+  return useParticipants({ updateOnlyOn: NAME_EVENTS })
     .filter((p) => !p.isLocal)
     .map((p) => p.identity);
 }

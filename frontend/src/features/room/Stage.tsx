@@ -6,8 +6,8 @@ import {
   type TrackReferenceOrPlaceholder,
   useTracks,
 } from '@livekit/components-react';
-import { Track } from 'livekit-client';
-import type { ReactNode } from 'react';
+import { RoomEvent, Track } from 'livekit-client';
+import { type ReactNode, memo } from 'react';
 import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { useCollabStore } from '@/stores/collab';
 import { Whiteboard } from '@/features/whiteboard/Whiteboard';
@@ -17,19 +17,28 @@ import { WatchStage } from '@/features/watch/WatchStage';
 import { useSameGroup } from '@/features/breakouts/useBreakouts';
 import { watchChannel } from '@/features/watch/watch';
 
+// Besides joins, leaves and tracks: what the grid's order depends on. The
+// default adds every connection-quality and stream-state change of everyone.
+const STAGE_EVENTS = [
+  RoomEvent.ActiveSpeakersChanged,
+  RoomEvent.TrackMuted,
+  RoomEvent.TrackUnmuted,
+];
+
 /**
  * Grid of cameras. The whiteboard, a shared video, a screen share, the host's spotlight or
  * (in speaker view) the active speaker takes focus, in that order, with the
  * other cameras in a strip: beside it on desktop, below it on phones.
+ * Memoised: opening a panel must not re-render every video tile.
  */
-export function Stage({ isHost }: { isHost: boolean }) {
+export const Stage = memo(function Stage({ isHost }: { isHost: boolean }) {
   const sameGroup = useSameGroup();
   const all = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
       { source: Track.Source.ScreenShare, withPlaceholder: false },
     ],
-    { onlySubscribed: false },
+    { onlySubscribed: false, updateOnlyOn: STAGE_EVENTS },
   );
   // In breakout rooms, only my group is on stage.
   const tracks = all.filter((t) => sameGroup(t.participant.identity));
@@ -69,7 +78,7 @@ export function Stage({ isHost }: { isHost: boolean }) {
       <ParticipantTile />
     </GridLayout>
   );
-}
+});
 
 function Focused({
   strip,

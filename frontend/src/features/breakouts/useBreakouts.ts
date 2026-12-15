@@ -77,7 +77,8 @@ export function useCountdown(): number | null {
     const start = performance.now();
     const id = setInterval(() => {
       const left = Math.max(0, Math.ceil(closesIn - (performance.now() - start) / 1000));
-      setTick({ from: state, left });
+      setTick((t) => (t?.from === state && t.left === left ? t : { from: state, left }));
+      if (left === 0) clearInterval(id);
     }, 500);
     return () => clearInterval(id);
   }, [state]);
@@ -87,8 +88,12 @@ export function useCountdown(): number | null {
 
 /** Host: closes the rooms when the countdown it started runs out. */
 export function useBreakoutTimer(amHost: boolean) {
-  const left = useCountdown();
+  // A timer, not useCountdown: this runs in the room layout, which must not
+  // re-render every second.
+  const state = breakoutChannel.use((s) => s.state);
   useEffect(() => {
-    if (amHost && left === 0) breakoutHost.close();
-  }, [amHost, left]);
+    if (!amHost || state.closesIn === null) return;
+    const id = setTimeout(breakoutHost.close, state.closesIn * 1000);
+    return () => clearTimeout(id);
+  }, [amHost, state]);
 }

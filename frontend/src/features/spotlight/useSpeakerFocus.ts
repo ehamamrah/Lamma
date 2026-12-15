@@ -1,24 +1,38 @@
-import { useSpeakingParticipants } from '@livekit/components-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRoomContext } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
+import { useEffect, useState } from 'react';
 import { nextFocus } from './spotlight';
 
-/** The remote participant speaker view should show, held briefly. */
+const HOLD_MS = 1_200;
+
+/**
+ * The remote participant speaker view should show, held briefly. While it is
+ * off, speaker changes cost nothing and never re-render the stage.
+ */
 export function useSpeakerFocus(enabled: boolean): string | null {
-  const speakers = useSpeakingParticipants();
-  const loudest = speakers.find((p) => !p.isLocal)?.identity ?? null;
+  const room = useRoomContext();
   const [focus, setFocus] = useState<string | null>(null);
-  const state = useRef({ id: null as string | null, since: 0 });
 
   useEffect(() => {
     if (!enabled) return;
-    const tick = () => {
-      state.current = nextFocus(state.current, loudest, Date.now());
-      setFocus(state.current.id);
+    let state = { id: null as string | null, since: 0 };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      const loudest = room.activeSpeakers.find((p) => !p.isLocal)?.identity ?? null;
+      state = nextFocus(state, loudest, Date.now(), HOLD_MS);
+      setFocus(state.id);
+      // Held back: look again once the hold is over, if they still speak.
+      if (loudest && loudest !== state.id) {
+        timer = setTimeout(update, Math.max(50, state.since + HOLD_MS - Date.now()));
+      }
     };
-    tick();
-    // Re-check after the hold, in case the new speaker keeps talking.
-    const id = setInterval(tick, 400);
-    return () => clearInterval(id);
-  }, [enabled, loudest]);
+    update();
+    room.on(RoomEvent.ActiveSpeakersChanged, update);
+    return () => {
+      clearTimeout(timer);
+      room.off(RoomEvent.ActiveSpeakersChanged, update);
+    };
+  }, [room, enabled]);
   return enabled ? focus : null;
 }

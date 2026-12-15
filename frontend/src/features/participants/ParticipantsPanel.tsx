@@ -1,5 +1,5 @@
 import { useParticipants } from '@livekit/components-react';
-import type { Participant } from 'livekit-client';
+import { type Participant, RoomEvent } from 'livekit-client';
 import { EllipsisVertical, MicOff, Star, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/shared/api/client';
@@ -18,8 +18,18 @@ import { breakoutChannel, groupOf, roomName } from '@/features/breakouts/breakou
 
 const ROLE_LABEL: Partial<Record<Role, string>> = { host: 'Host', cohost: 'Co-host' };
 
+// What a row shows: not who is speaking or how good their connection is.
+const ROW_EVENTS = [
+  RoomEvent.ParticipantNameChanged,
+  RoomEvent.ParticipantMetadataChanged,
+  RoomEvent.TrackMuted,
+  RoomEvent.TrackUnmuted,
+  RoomEvent.TrackPublished,
+  RoomEvent.TrackUnpublished,
+];
+
 export function ParticipantsPanel({ code, onClose }: { code: string; onClose: () => void }) {
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: ROW_EVENTS });
   const myRole = useMeetingStore((s) => s.me?.role);
   const [error, setErrorText] = useState<string | null>(null);
   const act = (p: Promise<unknown>) =>
@@ -49,11 +59,10 @@ interface RowProps {
 }
 
 function Row({ p, code, myRole, act }: RowProps) {
-  const hands = handsChannel.use((s) => s.state.queue);
+  const place = handsChannel.use((s) => s.state.queue.indexOf(p.identity)) + 1;
   const spotlight = spotlightChannel.use((s) => s.state.id);
   const breakouts = breakoutChannel.use((s) => s.state);
   const role = knownRole(p) ?? 'guest';
-  const place = hands.indexOf(p.identity) + 1;
   const isHost = myRole === 'host';
   // The API enforces the same rules: co-hosts moderate guests only.
   const canModerate = !p.isLocal && (isHost || (myRole === 'cohost' && role === 'guest'));

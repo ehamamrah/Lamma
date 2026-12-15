@@ -1,19 +1,26 @@
 import { useParticipants } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
 import { Hand, X } from 'lucide-react';
 import { Button } from '@/shared/ui/button';
 import { handsChannel, handsHost } from './hands';
 
 const SHOWN = 5;
+const NAME_EVENTS = [RoomEvent.ParticipantNameChanged];
 
 /** Raised hands in order, over the stage. The host can lower them. */
 export function HandsQueue({ isHost }: { isHost: boolean }) {
+  const empty = handsChannel.use((s) => s.state.queue.length === 0);
+  return empty ? null : <Queue isHost={isHost} />;
+}
+
+/** Mounted only while hands are up, so it follows the room only then. */
+function Queue({ isHost }: { isHost: boolean }) {
   const queue = handsChannel.use((s) => s.state.queue);
-  const participants = useParticipants();
+  const participants = useParticipants({ updateOnlyOn: NAME_EVENTS });
   const nameOf = (id: string) => {
     const p = participants.find((x) => x.identity === id);
     return p?.isLocal ? 'You' : p?.name || 'Guest';
   };
-  if (queue.length === 0) return null;
 
   return (
     <section

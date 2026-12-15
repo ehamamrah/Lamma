@@ -17,6 +17,9 @@ import { Button } from '@/shared/ui/button';
 import { useIsMobile } from '@/shared/lib/useMediaQuery';
 import { leaveMeeting } from '@/features/meeting/session';
 import { useMyHand } from '@/features/hands/useHands';
+import { CaptionsMenu } from '@/features/captions/CaptionsMenu';
+import type { useCaptionTranslation } from '@/features/captions/translate';
+import type { useCaptionSender } from '@/features/captions/useCaptions';
 import { useLayoutPref } from '@/features/spotlight/spotlight';
 import { ReactionPicker } from '@/features/reactions/ReactionPicker';
 import type { Emoji, Sound } from '@/features/reactions/reactions';
@@ -24,8 +27,14 @@ import { type Action, ActionButton, MoreSheet } from './actions';
 
 export type Panel = 'chat' | 'people' | 'host' | 'effects' | 'poll' | 'watch' | 'breakouts' | null;
 
+export interface Captions {
+  sender: ReturnType<typeof useCaptionSender>;
+  translation: ReturnType<typeof useCaptionTranslation>;
+}
+
 interface Props {
   code: string;
+  captions: Captions;
   isHost: boolean;
   panel: Panel;
   onPanel: (p: Panel) => void;
@@ -57,6 +66,7 @@ export function ControlBar(props: Props) {
       <TrackToggle source={Track.Source.Microphone} aria-label="Microphone" />
       <TrackToggle source={Track.Source.Camera} aria-label="Camera" />
       <ReactionPicker onReact={onReact} onSound={onSound} />
+      <CaptionsMenu isHost={isHost} {...props.captions} />
       <ActionButton
         action={{
           key: 'hand',

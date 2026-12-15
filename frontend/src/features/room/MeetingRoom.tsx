@@ -23,6 +23,9 @@ import { useReactions } from '@/features/reactions/useReactions';
 import { RecordingBadge } from '@/features/recording/RecordingBadge';
 import { useRecording } from '@/features/recording/useRecording';
 import { useCollabSync } from '@/features/collab/useCollabSync';
+import { CaptionsOverlay } from '@/features/captions/CaptionsOverlay';
+import { useCaptionTranslation } from '@/features/captions/translate';
+import { useCaptionReceiver, useCaptionSender } from '@/features/captions/useCaptions';
 import { BreakoutBanner } from '@/features/breakouts/BreakoutBanner';
 import { BreakoutPanel } from '@/features/breakouts/BreakoutPanel';
 import { useBreakoutIsolation, useBreakoutTimer } from '@/features/breakouts/useBreakouts';
@@ -35,6 +38,7 @@ import { WatchPanel } from '@/features/watch/WatchPanel';
 import { EffectsPicker } from '@/features/effects/EffectsPicker';
 import { processorIfActive, useRoomCameraEffects } from '@/features/effects/useCameraEffects';
 import type { Action } from './actions';
+import type { Captions } from './ControlBar';
 import { ControlBar, type Panel } from './ControlBar';
 import { PanelHeader } from './PanelHeader';
 import { useHostChannels } from './hostChannel';
@@ -99,6 +103,8 @@ function RoomLayout({ code }: { code: string }) {
   usePollHost(isHost);
   useBreakoutIsolation();
   useBreakoutTimer(isHost);
+  useCaptionReceiver();
+  const captions = { sender: useCaptionSender(), translation: useCaptionTranslation() };
   useRoomCameraEffects();
   const bar = {
     code,
@@ -107,6 +113,7 @@ function RoomLayout({ code }: { code: string }) {
     onPanel: setPanel,
     onReact: reactions.react,
     onSound: reactions.sound,
+    captions,
   };
 
   return (
@@ -117,6 +124,7 @@ function RoomLayout({ code }: { code: string }) {
           <HandsQueue isHost={isHost} />
           <PollCard isHost={isHost} />
           <BreakoutBanner />
+          <CaptionsOverlay />
           <ReactionOverlay />
           <RecordingBadge />
         </div>
@@ -152,6 +160,7 @@ interface BarProps {
   onPanel: (p: Panel) => void;
   onReact: (e: Emoji) => void;
   onSound: (s: Sound) => void;
+  captions: Captions;
 }
 
 /**

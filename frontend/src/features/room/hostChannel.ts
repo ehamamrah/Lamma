@@ -2,7 +2,8 @@ import { useRoomContext } from '@livekit/components-react';
 import { type RemoteParticipant, type Room, RoomEvent } from 'livekit-client';
 import { useEffect } from 'react';
 import { type StoreApi, type UseBoundStore, create } from 'zustand';
-import { decode, parseJson, publish } from './data';
+import { coalesce } from '@/shared/lib/coalesce';
+import { decode, parseJson, publish, readText } from './data';
 import { isHostParticipant } from './participant';
 
 /**
@@ -25,6 +26,9 @@ export interface HostChannel<S> {
 
 // Reliable data packets are size-limited; bigger states go as a text stream.
 const PACKET_LIMIT = 12_000;
+const MAX_STATE = 200_000;
+/** Bursts (everyone voting at once) become one broadcast per interval. */
+export const BROADCAST_MS = 200;
 
 const channels: HostChannel<unknown>[] = [];
 
@@ -82,11 +86,16 @@ export function useHostChannels(amHost: boolean) {
 function broadcastChanges(room: Room) {
   // A guest promoted to host already holds the mirrored state: announce it.
   for (const c of channels) if (c.get() !== c.initial) send(room, c);
-  const subs = channels.map((c) =>
-    c.use.subscribe((s, prev) => {
-      if (s.state !== prev.state) send(room, c);
-    }),
-  );
+  const subs = channels.map((c) => {
+    const broadcast = coalesce(() => send(room, c), BROADCAST_MS);
+    const off = c.use.subscribe((s, prev) => {
+      if (s.state !== prev.state) broadcast.call();
+    });
+    return () => {
+      off();
+      broadcast.cancel();
+    };
+  });
   return () => subs.forEach((off) => off());
 }
 
@@ -100,9 +109,8 @@ function receiveStates(room: Room) {
   for (const c of channels) {
     room.registerTextStreamHandler(c.topic, (reader, { identity }) => {
       const from = room.remoteParticipants.get(identity);
-      reader.readAll().then(
-        (text) => acceptHostState(c.topic, from, parseJson(text)),
-        () => undefined,
+      void readText(reader, isHostParticipant(from) ? MAX_STATE : 0).then(
+        (text) => text && acceptHostState(c.topic, from, parseJson(text)),
       );
     });
   }

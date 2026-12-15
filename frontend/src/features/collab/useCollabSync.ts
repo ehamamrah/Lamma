@@ -3,7 +3,7 @@ import { ConnectionState, type RemoteParticipant, type Room, RoomEvent } from 'l
 import { useEffect } from 'react';
 import { createRateGate } from '@/shared/lib/rateGate';
 import { boardHost, useCollabStore } from '@/stores/collab';
-import { decode, parseJson, publish } from '@/features/room/data';
+import { decode, parseJson, publish, readText } from '@/features/room/data';
 import { sendChannelsTo } from '@/features/room/hostChannel';
 import { hostIdentities, isHostParticipant } from '@/features/room/participant';
 import {
@@ -19,6 +19,8 @@ import {
 
 const store = () => useCollabStore.getState();
 const HELLO_RETRIES_MS = [1_500, 4_000];
+/** Characters; a full board (LIMITS.boardPoints) fits. */
+const MAX_SNAPSHOT = 5_000_000;
 
 /**
  * Keeps recording and whiteboard state in sync over LiveKit data messages.
@@ -172,14 +174,11 @@ function greetHosts(room: Room) {
 /** Guest: accept whiteboard snapshots, from the host only. */
 function receiveSnapshots(room: Room) {
   room.registerTextStreamHandler(TOPIC.snapshot, (reader, { identity }) => {
-    if (!isHostParticipant(room.remoteParticipants.get(identity))) return;
-    reader.readAll().then(
-      (text) => {
-        const strokes = parseSnapshot(parseJson(text));
-        if (strokes) store().mergeSnapshot(strokes);
-      },
-      () => undefined,
-    );
+    const fromHost = isHostParticipant(room.remoteParticipants.get(identity));
+    void readText(reader, fromHost ? MAX_SNAPSHOT : 0).then((text) => {
+      const strokes = text ? parseSnapshot(parseJson(text)) : null;
+      if (strokes) store().mergeSnapshot(strokes);
+    });
   });
   return () => room.unregisterTextStreamHandler(TOPIC.snapshot);
 }

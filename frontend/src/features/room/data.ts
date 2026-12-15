@@ -1,4 +1,4 @@
-import { type Room, RoomEvent } from 'livekit-client';
+import { type Room, RoomEvent, type TextStreamReader } from 'livekit-client';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -28,6 +28,26 @@ export function publish(
       destinationIdentities: opts.to,
     })
     .catch(() => undefined);
+}
+
+/**
+ * Reads a text stream of at most `max` characters; null when it is longer or
+ * fails. Leaving the loop cancels the stream, so LiveKit stops buffering it:
+ * without this, any participant could fill everyone's memory.
+ */
+export async function readText(reader: TextStreamReader, max: number): Promise<string | null> {
+  const parts: string[] = [];
+  let size = 0;
+  try {
+    for await (const part of reader) {
+      size += part.length;
+      if (size > max) return null;
+      parts.push(part);
+    }
+  } catch {
+    return null;
+  }
+  return parts.join('');
 }
 
 /**

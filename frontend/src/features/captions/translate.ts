@@ -4,6 +4,7 @@ import { baseLang, useCaptionLines, useCaptionPrefs } from './captions';
 /** The browser's on-device Translator API (typed here; support varies). */
 interface Translator {
   translate(text: string): Promise<string>;
+  destroy?: () => void;
 }
 interface TranslatorCtor {
   create(o: { sourceLanguage: string; targetLanguage: string }): Promise<Translator>;
@@ -35,6 +36,15 @@ export function translatorFor(from: string, to: string): Promise<Translator> {
   return t;
 }
 
+/** Frees every loaded language model except those translating into `to`. */
+export function releaseTranslators(to = '') {
+  for (const [key, t] of cache) {
+    if (to && key.endsWith(`>${baseLang(to)}`)) continue;
+    cache.delete(key);
+    t.then((x) => x.destroy?.()).catch(() => undefined);
+  }
+}
+
 /** Called from the picker's click: prepare every language currently heard. */
 export function prepareTranslators(to: string) {
   if (!to || !translationSupported()) return;
@@ -58,13 +68,14 @@ export function useCaptionTranslation() {
   useEffect(() => {
     if (!to || !supported) return;
     const target = baseLang(to);
-    const done = new Set<string>();
+    releaseTranslators(to);
+    // The last line translated per speaker (ids only grow).
+    const done = new Map<string, number>();
     const run = () => {
       for (const l of Object.values(useCaptionLines.getState().lines)) {
-        const key = `${l.identity}:${l.id}`;
         const from = baseLang(l.lang);
-        if (!l.final || l.translated || from === target || done.has(key)) continue;
-        done.add(key);
+        if (!l.final || l.translated || from === target || done.get(l.identity) === l.id) continue;
+        done.set(l.identity, l.id);
         translatorFor(from, target)
           .then((t) => t.translate(l.text))
           .then(
@@ -80,6 +91,11 @@ export function useCaptionTranslation() {
     run();
     return useCaptionLines.subscribe(run);
   }, [to, supported]);
+  // Turned off, or left the meeting: the models can go.
+  useEffect(() => {
+    if (!to) releaseTranslators();
+  }, [to]);
+  useEffect(() => () => releaseTranslators(), []);
 
   return { supported, error: error?.to === to ? error.text : null };
 }

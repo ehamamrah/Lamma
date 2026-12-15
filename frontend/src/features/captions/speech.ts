@@ -73,6 +73,8 @@ export interface Segment {
   final: boolean;
 }
 
+const HEALTHY_MS = 3_000;
+
 /**
  * Continuous recognition of my microphone. The browser ends a session after
  * silence or a network hiccup, so it restarts until stopped; a refused
@@ -81,8 +83,11 @@ export interface Segment {
 export class Recognizer {
   private rec: Recognition | null = null;
   private running = false;
-  private seq = 0;
+  // Starts from the clock, so ids never repeat after the mic was off: a
+  // repeated id would be taken for a line already shown or translated.
+  private seq = Date.now();
   private restarts = 0;
+  private startedAt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -118,6 +123,7 @@ export class Recognizer {
   }
 
   private begin() {
+    this.startedAt = Date.now();
     try {
       this.rec?.start();
     } catch {
@@ -128,6 +134,9 @@ export class Recognizer {
   private restart() {
     if (!this.running) return;
     clearTimeout(this.timer);
+    // A session that ran for a while just ended in silence: resume at once.
+    // Only quick failures (no network) back off.
+    if (Date.now() - this.startedAt > HEALTHY_MS) this.restarts = 0;
     const delay = Math.min(10_000, 250 * 2 ** Math.min(this.restarts++, 6));
     this.timer = setTimeout(() => this.begin(), delay);
   }

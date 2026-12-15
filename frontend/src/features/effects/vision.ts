@@ -15,6 +15,9 @@ declare const __VISION_BASE__: string;
 
 let worker: Worker | null = null;
 let nextId = 0;
+let lastUsed = 0;
+/** With effects off this long, free the models (well over 100 MB). */
+const IDLE_MS = 60_000;
 const pending = new Map<number, (r: Result) => void>();
 
 /** One worker for the whole tab, so preview and meeting share the models. */
@@ -35,7 +38,21 @@ function getWorker(): Worker {
     pending.clear();
   };
   worker.postMessage({ type: 'init', base: __VISION_BASE__ });
+  stopWhenIdle();
   return worker;
+}
+
+/** Ends an unused worker; the next frame starts a new one. */
+function stopWhenIdle() {
+  const id = setInterval(() => {
+    if (Date.now() - lastUsed < IDLE_MS) return;
+    clearInterval(id);
+    worker?.terminate();
+    worker = null;
+    for (const done of pending.values()) done({ type: 'result', id: -1 });
+    pending.clear();
+    useVisionStatus.setState({ segmenter: 'idle', face: 'idle' });
+  }, IDLE_MS / 2);
 }
 
 /**
@@ -45,6 +62,7 @@ function getWorker(): Worker {
  */
 export function analyse(bitmap: ImageBitmap, want: { segment: boolean; faces: boolean }) {
   const id = ++nextId;
+  lastUsed = Date.now();
   return new Promise<Result>((resolve) => {
     pending.set(id, resolve);
     getWorker().postMessage({ type: 'frame', id, bitmap, ...want }, [bitmap]);

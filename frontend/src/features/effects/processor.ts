@@ -16,6 +16,9 @@ const PRIVACY_BLUR = 40;
  * frozen page.
  */
 const DUTY = 3;
+/** Framing moves slowly: looking for the face 5 times a second is enough. */
+const FRAMING_ANALYSIS_MS = 200;
+const STALE_MS = 5_000;
 /** Width of the frame sent for analysis (enough for faces at a distance). */
 const ANALYSIS_W = 640;
 
@@ -46,6 +49,7 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
   private mask = new MaskBuffer();
   private faces: Landmark[][] = [];
   private analysing = false;
+  private analysedAt = -Infinity;
   private generation = 0; // bumped on restart, so stale results are dropped
   private blur = new Blur();
   private scenes = new SceneCache();
@@ -144,6 +148,13 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
   private requestAnalysis(s: EffectsInput) {
     if (this.analysing) return;
     const want = { segment: s.background !== 'none', faces: s.mask !== 'none' || s.framing };
+    const now = performance.now();
+    const framingOnly = !want.segment && s.mask === 'none';
+    if (framingOnly && now - this.analysedAt < FRAMING_ANALYSIS_MS) return;
+    if (!want.segment && !want.faces) return;
+    // After a pause (laptop asleep), the old mask no longer fits the person.
+    if (now - this.analysedAt > STALE_MS) this.mask.ready = false;
+    this.analysedAt = now;
     const v = this.video;
     const gen = this.generation;
     this.analysing = true;
@@ -155,6 +166,7 @@ export class EffectsProcessor implements TrackProcessor<Track.Kind.Video> {
       .then((r) => {
         if (gen !== this.generation) return;
         if (r.mask) this.mask.write(r.mask);
+        else if (want.segment) this.mask.ready = false; // blur rather than use an old one
         if (want.faces) this.faces = r.faces ?? this.faces;
       })
       .catch(() => undefined) // a skipped frame; the next tick tries again

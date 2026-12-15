@@ -4,6 +4,8 @@ import { EMBED_ORIGIN } from './watch';
 /** YouTube player states reported by the embed. */
 export const PLAYING = 1;
 export const BUFFERING = 3;
+/** About a minute; then YouTube is blocked or unreachable. */
+const MAX_TRIES = 150;
 
 /**
  * Drives a YouTube embed through its postMessage interface, so no YouTube
@@ -23,10 +25,11 @@ export class EmbedPlayer {
     window.addEventListener('message', this.onMessage);
     // The embed starts reporting once we say we are listening; it may not be
     // ready for the first message, so repeat until it answers.
-    this.listening = setInterval(
-      () => this.post({ event: 'listening', id: 1, channel: 'widget' }),
-      400,
-    );
+    let tries = 0;
+    this.listening = setInterval(() => {
+      if (++tries > MAX_TRIES) return clearInterval(this.listening);
+      this.post({ event: 'listening', id: 1, channel: 'widget' });
+    }, 400);
   }
 
   get playing() {

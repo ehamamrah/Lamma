@@ -6,6 +6,9 @@ import { EMBED_ORIGIN, type Watch, expectedPos, watchChannel, watchHost } from '
 
 const HEARTBEAT_MS = 5_000;
 const SEEK_SLACK = 2; // seconds of drift before we seek
+// Each seek refills the buffer; on a slow network, seeking again before that
+// is done would download forever and never play.
+const SEEK_EVERY_MS = 4_000;
 
 /** The shared video. The host's own player drives everyone else's. */
 export function WatchStage({ isHost }: { isHost: boolean }) {
@@ -117,6 +120,8 @@ function useGuestSync(player: EmbedPlayer | null, onMutedFallback: () => void): 
     if (!player) return;
     let state: { w: Watch; at: number } | null = null;
     let wantedSince = 0;
+    let soughtAt = -Infinity;
+    let mutedOnce = false;
     const take = (w: Watch | null) => {
       state = w ? { w, at: performance.now() } : null;
     };
@@ -126,11 +131,15 @@ function useGuestSync(player: EmbedPlayer | null, onMutedFallback: () => void): 
       if (!state) return;
       const now = performance.now();
       const target = expectedPos(state.w, now - state.at);
-      if (Math.abs(player.time - target) > SEEK_SLACK) player.command('seekTo', [target, true]);
+      if (Math.abs(player.time - target) > SEEK_SLACK && now - soughtAt > SEEK_EVERY_MS) {
+        soughtAt = now;
+        player.command('seekTo', [target, true]);
+      }
       if (state.w.playing && !player.playing) {
         player.command('playVideo');
         wantedSince ||= now;
-        if (now - wantedSince > 3_000) {
+        if (!mutedOnce && now - wantedSince > 3_000) {
+          mutedOnce = true;
           player.command('mute');
           setBlocked(true);
           onMutedFallback();

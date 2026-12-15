@@ -50,14 +50,33 @@ mobile browser.
 - Audio, video and screen sharing, with device selection and a camera preview
   before you join.
 - Chat, and a list of everyone in the meeting.
-- **Emoji reactions** that float over the video for everyone.
-- **Camera effects** (see below).
+- **Emoji reactions** that float over the video for everyone. When three or
+  more people send the same emoji together, it bursts as a **combo**.
+- **A soundboard** (applause, drum roll, ta-da…), synthesised in each browser.
+  Anyone can mute sounds from others.
+- **Raise hand** with a queue: everyone sees the order, and the host lowers
+  hands one by one with **Next**.
+- **Polls**: the host asks a question with 2–6 answers and everyone sees the
+  totals live. Who voted for what stays in the host's browser.
+- **Live captions** (see below).
+- **Speaker view**, which follows whoever is talking, or the usual grid.
+- **Camera effects**, including auto-framing (see below).
 - **A shared whiteboard** (see below).
+- **Watch together**: the host pastes a YouTube link and everyone watches in
+  sync. The host controls play, pause and seeking.
 
 ### Host controls
 
 - Admit or deny people in the waiting room, one at a time or all at once.
 - Mute or remove a participant.
+- **Spotlight** someone, so everyone sees them large.
+- **Co-hosts**: the host can make anyone a co-host. Co-hosts admit people,
+  mute and remove guests and change the meeting settings. Only the host can
+  end the meeting or change roles. The host can also **hand over** the host
+  role and stay on as a co-host.
+- **Breakout rooms**: split people into 2–20 rooms, automatically or by hand,
+  visit any room, and close them all at once or after a one-minute warning.
+  Each room sees and hears only its own members.
 - **Lock the meeting** so nobody new can join, or switch the waiting room on
   or off mid-meeting.
 - End the meeting for everyone.
@@ -80,6 +99,21 @@ with everyone's audio and **downloads the file to the host's computer**, so
 nothing is stored on the server. While a recording runs, everyone sees a
 **Recording** indicator.
 
+### Live captions
+
+The host turns captions on from the **CC** button. Each person's own browser
+captions their own speech and sends only the text:
+
+- When the browser can recognise speech on the device (recent Chrome), the
+  audio never leaves it. A one-time model download may be needed.
+- When it can only use its online speech service, nothing is sent unless that
+  person chooses **Allow for this meeting**.
+- Anyone can pick a language to **translate** captions into. Translation uses
+  the browser's on-device Translator (recent Chrome); elsewhere the option is
+  disabled.
+
+In breakout rooms, captions stay within each room.
+
 ### Camera effects
 
 Open **Effects** in the camera preview before joining, or from the control
@@ -89,6 +123,8 @@ bar during a meeting.
   Ocean, Forest, Night sky) or **your own image**.
 - **Face masks:** sunglasses, cat, party hat, mustache, clown and crown. The
   masks follow your head as you move.
+- **Auto-framing:** the camera gently follows your face and keeps you framed
+  head and shoulders, like a camera operator would.
 
 All processing happens **in your browser**. Your uploaded image never leaves
 your device. If you choose a background before joining, it is applied
@@ -369,6 +405,9 @@ The architecture, data flow and key decisions are documented in
 | Screen sharing | ✅ | ✅ | ✅ macOS only | — |
 | Camera effects | ✅ | ✅ | ✅ (recent versions) | ✅ |
 | Recording (host) | ✅ | ✅ | ✅ macOS only | — |
+| Captions (on-device) | ✅ recent versions | — | online only, if allowed | ✅ recent versions |
+| Caption translation | ✅ recent versions | — | — | — |
+| Watch together | ✅ | ✅ | ✅ | ✅ |
 
 Camera effects use the CPU. On older phones, prefer blur or a mask over a
 full virtual background if the video stutters.

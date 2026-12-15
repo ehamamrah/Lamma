@@ -129,6 +129,34 @@ Accepted risks:
   JavaScript `eval`. Models are pinned by SHA-256 at build time, and the
   wasm comes from the pinned npm package.
 
+## In-meeting features (ADR-021 to ADR-025)
+
+- **Host-owned state** (hands, polls, spotlight, breakout rooms, watch
+  together, the captions switch) is accepted only from a participant whose
+  server-set role is host, and every field is validated and bounded. Guest
+  requests carry no identity of their own: the voter or hand-raiser is
+  LiveKit's sender identity, and each sender is rate-limited.
+- **Polls:** only the totals are shared. Who voted for what stays in the
+  host's browser.
+- **Co-hosts:** the API authorizes from Postgres, never from metadata.
+  Co-hosts can mute and remove guests only; only the host ends the meeting
+  or changes roles. A partial unique index keeps one host per meeting, and
+  every role change is in the audit log.
+- **Breakout rooms:** isolation is enforced by LiveKit track subscription
+  permissions that each publisher sets, so an honest participant's camera,
+  microphone and screen reach only their room even if another client
+  misbehaves. Chat is global by design.
+- **Captions:** only text is sent, to the speaker's room. Recognition runs
+  on the device when the browser supports it; the browser's online service
+  is used only after the speaker allows it for the meeting. Translation is
+  on-device. Nothing is stored.
+- **Watch together:** the only new third-party origin is the YouTube
+  privacy-enhanced frame (`frame-src https://www.youtube-nocookie.com`). No
+  YouTube script runs in our origin; the iframe is sandboxed and driven over
+  `postMessage`, and messages are accepted only from that origin and frame.
+  The frame gets a referrer, because YouTube requires one; the page keeps
+  `no-referrer`. Video IDs are validated before an embed URL is built.
+
 ## Infrastructure
 
 - Containers run as non-root with a read-only root filesystem,

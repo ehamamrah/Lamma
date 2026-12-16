@@ -2,19 +2,51 @@ import type { Stroke } from '@/features/collab/protocol';
 
 export const BOARD_RATIO = 16 / 9;
 
-/** Redraws every stroke; points are normalised, widths in board thousandths. */
-export function drawStrokes(
+/** A stroke untouched for this long is finished, as far as drawing goes. */
+const SETTLE_MS = 1_000;
+
+/**
+ * Draws the board, one call per frame. Finished strokes are kept as a picture
+ * (`layer`, same size as the canvas), so a frame costs only the lines being
+ * drawn now, however full the board is. Strokes are immutable: a changed one
+ * is a new object, which is how changes are found.
+ */
+export function createBoardPainter(
   ctx: CanvasRenderingContext2D,
-  strokes: Stroke[],
+  layer: CanvasRenderingContext2D,
   w: number,
   h: number,
+  now: () => number = () => performance.now(),
 ) {
-  ctx.clearRect(0, 0, w, h);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const s of strokes) drawStroke(ctx, s, w, h);
+  for (const c of [ctx, layer]) c.lineCap = c.lineJoin = 'round';
+  let last: Stroke[] = [];
+  let kept = 0; // strokes already in the layer: always last[0..kept)
+  let recent: { index: number; at: number }[] = [];
+
+  return (strokes: Stroke[]) => {
+    const t = now();
+    let same = 0;
+    while (same < last.length && last[same] === strokes[same]) same++;
+    if (same < kept) {
+      layer.clearRect(0, 0, w, h); // undo, clear, or an old stroke grew
+      kept = 0;
+    }
+    recent = recent.filter((r) => t - r.at < SETTLE_MS && r.index !== same);
+    if (same < strokes.length) recent.push({ index: same, at: t });
+    const settled = Math.min(strokes.length, ...recent.map((r) => r.index));
+    for (; kept < settled; kept++) drawStroke(layer, strokes[kept]!, w, h);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // copy device pixels one to one
+    if (kept > 0) ctx.drawImage(layer.canvas, 0, 0);
+    ctx.restore();
+    for (let i = kept; i < strokes.length; i++) drawStroke(ctx, strokes[i]!, w, h);
+    last = strokes;
+  };
 }
 
+/** Points are normalised, widths in board thousandths. */
 function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number, h: number) {
   const [x0 = 0, y0 = 0] = s.points;
   ctx.strokeStyle = s.color;

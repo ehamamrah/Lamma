@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/shared/lib/utils';
 import { useCollabStore } from '@/stores/collab';
-import { drawStrokes, fitBoard } from './draw';
+import { createBoardPainter, fitBoard } from './draw';
+import type { Stroke } from '@/features/collab/protocol';
 import { useBoardDrawing } from './useBoardDrawing';
 
 interface Props {
@@ -33,13 +34,21 @@ export function BoardCanvas({ canDraw, color, width }: Props) {
 
   useEffect(() => {
     const el = canvas.current;
+    const layer = document.createElement('canvas');
     const ctx = el?.getContext('2d');
-    if (!el || !ctx || size.w === 0) return;
+    const layerCtx = layer.getContext('2d');
+    if (!el || !ctx || !layerCtx || size.w === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    el.width = size.w * dpr;
-    el.height = size.h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return redrawOnChange(ctx, size.w, size.h);
+    for (const c of [ctx, layerCtx]) {
+      c.canvas.width = size.w * dpr;
+      c.canvas.height = size.h * dpr;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    const stop = redrawOnChange(createBoardPainter(ctx, layerCtx, size.w, size.h));
+    return () => {
+      stop();
+      layer.width = layer.height = 0; // free the pixels now, not at the next GC
+    };
   }, [size]);
 
   return (
@@ -57,11 +66,11 @@ export function BoardCanvas({ canDraw, color, width }: Props) {
 }
 
 /** Draws now, then once per frame after any stroke change. */
-function redrawOnChange(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function redrawOnChange(paint: (strokes: Stroke[]) => void) {
   let frame = 0;
   const draw = () => {
     frame = 0;
-    drawStrokes(ctx, useCollabStore.getState().strokes, w, h);
+    paint(useCollabStore.getState().strokes);
   };
   draw();
   const unsubscribe = useCollabStore.subscribe((s, prev) => {

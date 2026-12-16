@@ -9,11 +9,18 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   cap_drop: ["ALL"]
   restart: unless-stopped
+  # Docker keeps container logs without any limit by default: cap the disk used.
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
 
 x-api-env: &api-env
   APP_ENV: ${APP_ENV:-development}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   HTTP_ADDR: ":8000"
+  # Go collects garbage harder near this, rather than being killed at
+  # API_MEM_LIMIT. Keep it about 10% lower.
+  GOMEMLIMIT: ${API_GOMEMLIMIT:-900MiB}
   # Metrics are unauthenticated: listen on the data network only, never the
   # edge network Nginx and LiveKit share (review SP10-7).
   METRICS_ADDR: "172.30.1.20:9090"
@@ -156,6 +163,7 @@ services:
     environment: *api-env
     expose: ["8000", "9090"]
     # argon2 hashing is memory-hungry: bound it per container (SP9-3).
+    # Change it together with API_GOMEMLIMIT.
     mem_limit: ${API_MEM_LIMIT:-1g}
     pids_limit: 256
     stop_grace_period: 30s

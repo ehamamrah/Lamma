@@ -61,6 +61,7 @@ server {
     include /tmp/nginx/security-headers.inc;
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
+    gzip_static on; # compressed once, at build time
     try_files $uri =404;
   }
   location /vision/ {
@@ -74,6 +75,8 @@ server {
   }
   location / {
     include /tmp/nginx/security-headers.inc;
+    # index.html names the current assets: a cached one breaks after a deploy.
+    add_header Cache-Control "no-cache" always;
     add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
     try_files $uri /index.html;
   }

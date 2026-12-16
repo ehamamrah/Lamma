@@ -40,6 +40,7 @@ server {
   location /assets/ {
     include /tmp/nginx/security-headers.inc;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
+    gzip_static on; # compressed once, at build time
     try_files $uri =404;
   }
 

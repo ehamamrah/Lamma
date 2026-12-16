@@ -11,6 +11,7 @@
     "dev": "vite",
     "prebuild": "node scripts/vision-assets.mjs",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/precompress.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",

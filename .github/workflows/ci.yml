@@ -73,6 +73,8 @@ jobs:
       - name: Start stack
         env:
           RATE_LIMIT_JOIN_IP: 120/m # all e2e clients share one address
+          RATE_LIMIT_CREATE: 100/h
+          RATE_LIMIT_CREATE_NET: 100/h
         run: |
           docker compose up -d --build
           timeout 300 sh -c 'until curl -sf http://localhost:8080/healthz >/dev/null; do sleep 3; done'

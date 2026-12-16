@@ -43,6 +43,8 @@ x-api-env: &api-env
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   # CI raises this: every e2e test joins from the same container address.
   RATE_LIMIT_JOIN_IP: ${RATE_LIMIT_JOIN_IP:-10/m}
+  RATE_LIMIT_CREATE: ${RATE_LIMIT_CREATE:-10/h}
+  RATE_LIMIT_CREATE_NET: ${RATE_LIMIT_CREATE_NET:-30/h}
 
 services:
   postgres:

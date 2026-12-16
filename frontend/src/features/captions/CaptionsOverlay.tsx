@@ -19,7 +19,7 @@ export function CaptionsOverlay() {
           lang={l.translated ? undefined : l.lang}
         >
           <span className="font-semibold text-amber-300">{l.name}: </span>
-          {l.translated ?? l.text}
+          <bdi>{l.translated ?? l.text}</bdi>
           {!l.final && <span className="opacity-60"> …</span>}
         </p>
       ))}

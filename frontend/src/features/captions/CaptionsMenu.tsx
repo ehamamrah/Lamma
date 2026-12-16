@@ -12,7 +12,8 @@ interface Props {
   translation: { supported: boolean; error: string | null };
 }
 
-const selectClass = 'h-8 w-full rounded-md border border-border bg-background px-2 text-sm';
+const selectClass =
+  'h-8 w-full rounded-md border border-border bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50';
 
 /** CC button: the host turns captions on; everyone picks language and view. */
 export function CaptionsMenu({ isHost, sender, translation }: Props) {
@@ -93,7 +94,7 @@ function Settings({ sender, translation }: Omit<Props, 'isHost'>) {
         <select
           className={selectClass}
           disabled={!translation.supported}
-          value={prefs.translateTo}
+          value={translation.supported ? prefs.translateTo : ''}
           onChange={(e) => {
             prepareTranslators(e.target.value); // needs this click for downloads
             prefs.set({ translateTo: e.target.value });
@@ -108,7 +109,7 @@ function Settings({ sender, translation }: Omit<Props, 'isHost'>) {
         </select>
         {!translation.supported && (
           <span className="text-xs text-muted-foreground">
-            This browser can&apos;t translate on your device.
+            This browser can&apos;t translate on your device. Chrome on a computer can.
           </span>
         )}
         {translation.error && <span className="text-xs text-destructive">{translation.error}</span>}
@@ -138,13 +139,14 @@ const withCurrent = (code: string) =>
   LANGUAGES.some((l) => l.code === code) ? LANGUAGES : [{ code, label: code }, ...LANGUAGES];
 
 /** What happens with my own speech, and the choices it needs from me. */
-function SenderStatus({ status, download, retry }: Props['sender']) {
+function SenderStatus({ status, downloadFailed, download, retry }: Props['sender']) {
   const allowOnline = () => useCaptionPrefs.getState().set({ onlineOk: true });
   const note = (text: string) => <p className="text-xs text-muted-foreground">{text}</p>;
   switch (status) {
-    case 'running':
     case 'local':
       return note('Your speech is captioned for the others, on this device.');
+    case 'running-online':
+      return note("Your speech is captioned for the others by your browser's online service.");
     case 'off':
       return note('Turn on your microphone to caption your speech.');
     case 'checking':
@@ -169,15 +171,45 @@ function SenderStatus({ status, download, retry }: Props['sender']) {
           </Button>
         </div>
       );
-    case 'online':
+    case 'downloading':
+      return (
+        <div className="flex flex-col gap-2" role="status">
+          {note('Downloading the speech model. This can take a few minutes.')}
+          <Button size="sm" disabled>
+            Downloading…
+          </Button>
+        </div>
+      );
+    case 'unreachable':
       return (
         <div className="flex flex-col gap-2">
           {note(
-            "This browser can only caption using its online speech service: your voice would be sent to the browser maker. It's off unless you allow it.",
+            "Your browser's speech service can't be reached, so your speech isn't captioned. Some browsers, such as Brave, don't include one: try Chrome. You still see the others' captions.",
+          )}
+          <Button size="sm" variant="secondary" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      );
+    case 'online':
+      return (
+        <div className="flex flex-col gap-2">
+          {downloadFailed && (
+            <p className="text-xs text-destructive" role="alert">
+              This browser didn&apos;t download the speech model.
+            </p>
+          )}
+          {note(
+            "Captioning this language needs your browser's online speech service: your voice would be sent to the browser maker. It's off unless you allow it.",
           )}
           <Button size="sm" variant="secondary" onClick={allowOnline}>
             Allow for this meeting
           </Button>
+          {downloadFailed && (
+            <Button size="sm" variant="ghost" onClick={() => void download()}>
+              Try the download again
+            </Button>
+          )}
         </div>
       );
   }

@@ -58,13 +58,34 @@ export async function speechSupport(lang: string): Promise<SpeechSupport> {
   return 'online';
 }
 
-/** Downloads the on-device model (needs a click). True when ready. */
+const POLL_MS = 1_000;
+/** Given up on after this long without a sign of downloading (some browsers are slow to say). */
+const STALL_MS = 120_000;
+const INSTALL_MAX_MS = 10 * 60_000;
+
+/**
+ * Downloads the on-device model (needs a click). True when ready. The
+ * install promise can stay open for long, so availability is watched too.
+ */
 export async function installLocal(lang: string): Promise<boolean> {
-  try {
-    return (await ctor()?.install?.({ langs: [lang], processLocally: true })) === true;
-  } catch {
-    return false;
+  const C = ctor();
+  if (!C?.install) return false;
+  let result: boolean | undefined;
+  C.install({ langs: [lang], processLocally: true }).then(
+    (ok) => (result = ok),
+    () => (result = false),
+  );
+  const start = Date.now();
+  let active = start;
+  while (Date.now() - start < INSTALL_MAX_MS) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    if (result !== undefined) return result;
+    const s = await C.available?.({ langs: [lang], processLocally: true }).catch(() => '');
+    if (s === 'available') return true;
+    if (s === 'downloading') active = Date.now();
+    else if (Date.now() - active >= STALL_MS) return false;
   }
+  return false;
 }
 
 export interface Segment {
@@ -74,11 +95,13 @@ export interface Segment {
 }
 
 const HEALTHY_MS = 3_000;
+/** Network failures in a row, with nothing heard between, before giving up. */
+const MAX_NETWORK_ERRORS = 5;
 
 /**
  * Continuous recognition of my microphone. The browser ends a session after
  * silence or a network hiccup, so it restarts until stopped; a refused
- * microphone or service stops it for good and reports why.
+ * microphone or an unreachable service stops it and reports why.
  */
 export class Recognizer {
   private rec: Recognition | null = null;
@@ -87,6 +110,7 @@ export class Recognizer {
   // repeated id would be taken for a line already shown or translated.
   private seq = Date.now();
   private restarts = 0;
+  private networkErrors = 0;
   private startedAt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -143,6 +167,7 @@ export class Recognizer {
 
   private onResult(e: RecognitionEvent) {
     this.restarts = 0;
+    this.networkErrors = 0;
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -157,11 +182,12 @@ export class Recognizer {
     if (
       error === 'not-allowed' ||
       error === 'service-not-allowed' ||
-      error === 'language-not-supported'
+      error === 'language-not-supported' ||
+      (error === 'network' && ++this.networkErrors >= MAX_NETWORK_ERRORS)
     ) {
       this.stop();
       this.onFatal(error);
     }
-    // no-speech, aborted, network: onend follows and we restart
+    // no-speech, aborted, a network hiccup: onend follows and we restart
   }
 }

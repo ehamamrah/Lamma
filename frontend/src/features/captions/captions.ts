@@ -130,6 +130,20 @@ export const LANGUAGES: { code: string; label: string }[] = [
   { code: 'zh-CN', label: '中文' },
   { code: 'ja-JP', label: '日本語' },
   { code: 'ko-KR', label: '한국어' },
+  { code: 'ur-PK', label: 'اردو' },
+  { code: 'fa-IR', label: 'فارسی' },
+  { code: 'he-IL', label: 'עברית' },
+  { code: 'bn-BD', label: 'বাংলা' },
+  { code: 'id-ID', label: 'Bahasa Indonesia' },
+  { code: 'vi-VN', label: 'Tiếng Việt' },
+  { code: 'th-TH', label: 'ไทย' },
+  { code: 'nl-NL', label: 'Nederlands' },
+  { code: 'pl-PL', label: 'Polski' },
+  { code: 'uk-UA', label: 'Українська' },
+  { code: 'sv-SE', label: 'Svenska' },
+  { code: 'el-GR', label: 'Ελληνικά' },
+  { code: 'ro-RO', label: 'Română' },
+  { code: 'cs-CZ', label: 'Čeština' },
 ];
 
 /** "en-US" → "en": translators work on base languages. */

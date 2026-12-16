@@ -106,8 +106,9 @@ captions their own speech and sends only the text:
 
 - When the browser can recognise speech on the device (recent Chrome), the
   audio never leaves it. A one-time model download may be needed.
-- When it can only use its online speech service, nothing is sent unless that
-  person chooses **Allow for this meeting**.
+- On-device models cover only some languages (Brave has English only). For the
+  others the browser needs its online speech service; nothing is sent to it
+  unless that person chooses **Allow for this meeting**.
 - Anyone can pick a language to **translate** captions into. Translation uses
   the browser's on-device Translator (recent Chrome); elsewhere the option is
   disabled.

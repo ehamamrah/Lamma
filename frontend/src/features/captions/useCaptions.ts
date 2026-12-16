@@ -65,7 +65,8 @@ function recipients(room: Room): string[] | undefined {
     .map((p) => p.identity);
 }
 
-export type SenderStatus = 'off' | 'checking' | 'running' | SpeechSupport | 'blocked';
+export type SenderStatus =
+  'off' | 'checking' | 'running-online' | 'downloading' | SpeechSupport | 'blocked' | 'unreachable';
 
 /**
  * While the host has captions on and my microphone is on, transcribes my
@@ -78,8 +79,11 @@ export function useCaptionSender() {
   const mic = useLocalParticipant().isMicrophoneEnabled;
   const { speak, onlineOk } = useCaptionPrefs();
   const [support, setSupport] = useState<{ lang: string; s: SpeechSupport } | null>(null);
-  const [blocked, setBlocked] = useState(false);
+  // Failures belong to one language: picking another starts fresh.
+  const [failure, setFailure] = useState<{ lang: string; reason: string } | null>(null);
+  const [install, setInstall] = useState<{ lang: string; s: 'busy' | 'failed' } | null>(null);
   const [installed, setInstalled] = useState(0);
+  const blocked = failure?.lang === speak ? failure.reason : null;
   const want = on && mic && !blocked;
 
   useEffect(() => {
@@ -91,29 +95,37 @@ export function useCaptionSender() {
     };
   }, [want, speak, installed]);
 
-  const mode = support?.lang === speak ? support.s : null;
+  const found = support?.lang === speak ? support.s : null;
+  const installing = install?.lang === speak ? install.s : null;
+  const downloadFailed = found === 'download' && installing === 'failed';
+  // No model to be had: the online service is what's left.
+  const mode = downloadFailed ? 'online' : found;
   const local = mode === 'local';
   const run = want && (local || (mode === 'online' && onlineOk));
   useEffect(() => {
     if (!run) return;
     const send = createSender(room, speak);
-    const r = new Recognizer(speak, local, send, () => setBlocked(true));
+    const r = new Recognizer(speak, local, send, (reason) => setFailure({ lang: speak, reason }));
     r.start();
     return () => r.stop();
   }, [run, room, speak, local]);
 
-  const status: SenderStatus = blocked
-    ? 'blocked'
-    : !want
-      ? 'off'
-      : run
-        ? 'running'
-        : (mode ?? 'checking');
+  const status = ((): SenderStatus => {
+    if (blocked) return blocked === 'network' ? 'unreachable' : 'blocked';
+    if (!want) return 'off';
+    if (run && !local) return 'running-online';
+    if (mode === 'download' && installing === 'busy') return 'downloading';
+    return mode ?? 'checking';
+  })();
   const download = useCallback(async () => {
-    if (await installLocal(speak)) setInstalled((n) => n + 1);
+    setInstall({ lang: speak, s: 'busy' });
+    const ok = await installLocal(speak);
+    // Another language's download may have taken over meanwhile.
+    setInstall((i) => (i?.lang !== speak ? i : ok ? null : { lang: speak, s: 'failed' }));
+    if (ok) setInstalled((n) => n + 1);
   }, [speak]);
-  const retry = useCallback(() => setBlocked(false), []);
-  return { status, download, retry };
+  const retry = useCallback(() => setFailure(null), []);
+  return { status, downloadFailed, download, retry };
 }
 
 /** Publishes my segments: interim ones lossy and throttled, finals reliably. */
